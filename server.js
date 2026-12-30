@@ -1,0 +1,205 @@
+// Noor Light server. Needs Node 22.13 or newer and no other packages: `node server.js`
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { promisify } from 'node:util';
+import { pipeline } from 'node:stream/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { SCHEMA, AppError, createCore, cleanUsername } from './core.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT || 3000);
+const DATA = path.resolve(process.env.DATA_DIR || path.join(here, 'data'));
+const PROXY = process.env.TRUST_PROXY === '1';            // set to 1 behind a host that adds HTTPS for you
+const IP_HEADER = (process.env.IP_HEADER || 'x-forwarded-for').toLowerCase(); // where the host puts the visitor's address
+const ADMIN = (process.env.ADMIN_USERNAME || '').toLowerCase(); // this username becomes the moderator when it signs up
+const UPLOADS = path.join(DATA, 'uploads'), PUBLIC = path.join(here, 'public');
+const MONTH = 30 * 86400000, MAX_IMAGE = 8 << 20, MAX_VIDEO = 40 << 20;
+fs.mkdirSync(UPLOADS, { recursive: true });
+
+// ---- database ----
+const sqlite = new DatabaseSync(path.join(DATA, 'noor.db'));
+sqlite.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;' + SCHEMA);
+const cache = new Map();
+const prep = (sql) => { let s = cache.get(sql); if (!s) { if (cache.size > 500) cache.clear(); cache.set(sql, s = sqlite.prepare(sql)); } return s; };
+const db = {
+  all: (sql, ...a) => prep(sql).all(...a).map((r) => ({ ...r })),
+  get: (sql, ...a) => { const r = prep(sql).get(...a); return r && { ...r }; },
+  run: (sql, ...a) => prep(sql).run(...a),
+};
+
+// ---- live updates (server-sent events) ----
+const live = new Map();
+const emit = (user, type) => { for (const res of live.get(user) ?? []) res.write(`data: ${type}\n\n`); };
+setInterval(() => { for (const set of live.values()) for (const res of set) res.write(':\n\n'); }, 25000).unref();
+
+const core = createCore(db, { emit, dropMedia: (id) => fs.rm(path.join(UPLOADS, id), { force: true }, () => {}) });
+
+// One database copy a day, kept for a week, in data/backup.
+const BACKUP = path.join(DATA, 'backup'); fs.mkdirSync(BACKUP, { recursive: true });
+function backup() {
+  const file = path.join(BACKUP, `noor-${new Date().getUTCDay()}.db`), made = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+  if (Date.now() - made < 2 * 86400000) return; // today's copy exists; last week's is older
+  fs.rmSync(file + '.new', { force: true });
+  sqlite.prepare('VACUUM INTO ?').run(file + '.new'); fs.renameSync(file + '.new', file);
+}
+const upkeep = () => { try { core.cleanup(); backup(); } catch (e) { console.error(new Date().toISOString(), 'upkeep', e); } };
+upkeep(); setInterval(upkeep, 3600000).unref();
+
+// ---- passwords and sessions ----
+const scrypt = promisify(crypto.scrypt);
+export async function hashPassword(pw, salt = crypto.randomBytes(16)) { return salt.toString('hex') + ':' + (await scrypt(pw, salt, 32)).toString('hex'); }
+const DUMMY = await hashPassword('x');
+async function checkPassword(pw, stored) {
+  const [salt, hash] = (stored || DUMMY).split(':');
+  const ok = crypto.timingSafeEqual(await scrypt(String(pw ?? ''), Buffer.from(salt, 'hex'), 32), Buffer.from(hash, 'hex'));
+  return ok && !!stored;
+}
+const goodPassword = (pw) => { if (typeof pw !== 'string' || pw.length < 8 || pw.length > 200) throw new AppError(400, 'كلمة السر 8 حروف على الأقل'); return pw; };
+const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
+const cookieOf = (req) => /(?:^|;\s*)noor=([\w-]+)/.exec(req.headers.cookie || '')?.[1];
+const isHttps = (req) => PROXY && (req.headers['x-forwarded-proto'] || '').split(',')[0] === 'https';
+const setCookie = (req, res, value, age) => res.setHeader('Set-Cookie', `noor=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${isHttps(req) ? '; Secure' : ''}`);
+function startSession(req, res, user) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  db.run('INSERT INTO sessions(token,user,expires) VALUES(?,?,?)', sha(token), user, Date.now() + MONTH);
+  setCookie(req, res, token, MONTH / 1000);
+}
+function whoIs(req) {
+  const t = cookieOf(req);
+  return t ? db.get('SELECT s.user FROM sessions s JOIN users u ON u.id=s.user WHERE s.token=? AND s.expires>? AND u.banned=0', sha(t), Date.now())?.user : undefined;
+}
+
+// ---- rate limits (in memory) ----
+const hits = new Map();
+setInterval(() => { const t = Date.now(); for (const [k, v] of hits) if (v.until < t) hits.delete(k); }, 60000).unref();
+function limit(key, max, ms) {
+  const t = Date.now(); let h = hits.get(key);
+  if (!h || h.until < t) hits.set(key, h = { n: 0, until: t + ms });
+  if (++h.n > max) throw new AppError(429, 'محاولات كتير، استنى شوية وجرّب تاني');
+}
+const ipOf = (req) => (PROXY && (req.headers[IP_HEADER] || '').split(',').pop().trim()) || req.socket.remoteAddress;
+
+const auth = {
+  async signup(req, res, a) {
+    limit('signup:' + ipOf(req), 10, 3600000);
+    const username = cleanUsername(a.username), pass = await hashPassword(goodPassword(a.password));
+    startSession(req, res, core.createUser({ name: a.name, username, pass, admin: ADMIN && username === ADMIN }));
+  },
+  async login(req, res, a) {
+    const username = String(a.username ?? '').trim().toLowerCase().slice(0, 40);
+    limit('login:' + ipOf(req), 40, 900000); limit('login:' + ipOf(req) + ':' + username, 8, 900000);
+    const u = db.get('SELECT id, pass, banned FROM users WHERE username=?', username);
+    if (!(await checkPassword(a.password, u?.pass))) throw new AppError(401, 'اسم المستخدم أو كلمة السر غلط');
+    if (u.banned) throw new AppError(403, 'الحساب ده موقوف');
+    startSession(req, res, u.id);
+  },
+  logout(req, res) { const t = cookieOf(req); if (t) db.run('DELETE FROM sessions WHERE token=?', sha(t)); setCookie(req, res, '', 0); },
+  async password(req, res, a, me) {
+    await confirm(me, a.old);
+    const pass = await hashPassword(goodPassword(a.password));
+    db.run('UPDATE users SET pass=? WHERE id=?', pass, me);
+    db.run('DELETE FROM sessions WHERE user=?', me); // signs out every other device
+    startSession(req, res, me);
+  },
+  async deleteAccount(req, res, a, me) { await confirm(me, a.password); core.deleteUser(me); setCookie(req, res, '', 0); },
+};
+async function confirm(me, pw) {
+  if (!me) throw new AppError(401, 'سجّل دخولك الأول');
+  limit('confirm:' + me, 8, 900000);
+  if (!(await checkPassword(pw, db.get('SELECT pass FROM users WHERE id=?', me)?.pass))) throw new AppError(403, 'كلمة السر غلط');
+}
+
+// ---- requests ----
+async function body(req, max) {
+  const parts = []; let size = 0;
+  for await (const c of req) { if ((size += c.length) > max) throw new AppError(413, 'الحجم أكبر من المسموح'); parts.push(c); }
+  return Buffer.concat(parts);
+}
+// The type comes from the file's first bytes, never from what the browser claims.
+function sniff(b) {
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png';
+  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  if (b.toString('latin1', 4, 8) === 'ftyp') return /^(heic|heix|mif1|avif)/.test(b.toString('latin1', 8, 12)) ? null : 'video/mp4';
+  if (b.subarray(0, 4).equals(Buffer.from('1a45dfa3', 'hex'))) return 'video/webm';
+  return null;
+}
+async function upload(req, me) {
+  limit('upload:' + me, 60, 3600000);
+  const data = await body(req, MAX_VIDEO), mime = sniff(data);
+  if (!mime) throw new AppError(415, 'نوع الملف مش مدعوم');
+  if (mime.startsWith('image/') && data.length > MAX_IMAGE) throw new AppError(413, 'الصورة أكبر من 8 ميجا');
+  const id = crypto.randomBytes(16).toString('hex');
+  await fs.promises.writeFile(path.join(UPLOADS, id), data);
+  db.run('INSERT INTO media(id,user,mime,created) VALUES(?,?,?,?)', id, me, mime, Date.now());
+  return { id };
+}
+async function sendMedia(req, res, id) {
+  const m = db.get('SELECT mime FROM media WHERE id=?', id), file = path.join(UPLOADS, id);
+  const size = m && (await fs.promises.stat(file).catch(() => null))?.size;
+  if (!size) return res.writeHead(404).end();
+  const head = { 'Content-Type': m.mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=31536000, immutable' };
+  const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || ''); // phones ask for video in ranges
+  let start = 0, end = size - 1;
+  if (r && (r[1] || r[2])) {
+    if (r[1]) { start = +r[1]; if (r[2]) end = Math.min(+r[2], end); } else start = Math.max(0, size - +r[2]);
+    if (start > end) return res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end();
+    res.writeHead(206, { ...head, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+  } else res.writeHead(200, { ...head, 'Content-Length': size });
+  if (req.method === 'HEAD') return res.end();
+  await pipeline(fs.createReadStream(file, { start, end }), res).catch(() => {});
+}
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
+const files = new Map(fs.readdirSync(PUBLIC).map((f) => ['/' + f, path.join(PUBLIC, f)]));
+files.set('/', path.join(PUBLIC, 'index.html'));
+// The privacy and terms pages carry the owner's name and contact from the settings.
+const html = (v) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const legal = new Map(['/privacy.html', '/terms.html'].map((u) => [u, fs.readFileSync(files.get(u), 'utf8')
+  .replaceAll('{{OWNER}}', () => html(process.env.OWNER_NAME || '[اسم صاحب التطبيق]')).replaceAll('{{CONTACT}}', () => html(process.env.CONTACT_EMAIL || '[إيميل التواصل]'))]));
+
+const server = http.createServer(async (req, res) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+  const url = new URL(req.url, 'http://x').pathname;
+  const json = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
+  try {
+    if (url === '/health') return json(200, { ok: true });
+    if (url.startsWith('/api/')) {
+      const name = url.slice(5), me = whoIs(req);
+      if (name === 'events' && req.method === 'GET') {
+        if (!me) return json(401, { error: 'سجّل دخولك الأول' });
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }); res.write(':\n\n');
+        if (!live.has(me)) live.set(me, new Set());
+        live.get(me).add(res);
+        return void req.on('close', () => { const s = live.get(me); s?.delete(res); if (!s?.size) live.delete(me); });
+      }
+      if (req.method !== 'POST') return json(405, { error: 'طلب غير صحيح' });
+      // Another website cannot send this header without permission, so it cannot act as a signed-in person.
+      if (req.headers['x-noor'] !== '1') return json(403, { error: 'طلب غير صحيح' });
+      if (name === 'upload') { if (!me) throw new AppError(401, 'سجّل دخولك الأول'); return json(200, await upload(req, me)); }
+      if (me) limit('api:' + me, 600, 60000);
+      let args; try { args = JSON.parse((await body(req, 100000)).toString() || '{}'); } catch (e) { if (e instanceof AppError) throw e; throw new AppError(400, 'طلب غير صحيح'); }
+      if (!args || typeof args !== 'object') throw new AppError(400, 'طلب غير صحيح');
+      if (Object.hasOwn(auth, name)) { await auth[name](req, res, args, me); return json(200, { ok: true }); }
+      return json(200, core.call(name, me, args));
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end();
+    if (url.startsWith('/media/')) return whoIs(req) ? await sendMedia(req, res, url.slice(7)) : res.writeHead(401).end();
+    if (legal.has(url)) { res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache' }); return res.end(legal.get(url)); }
+    const file = files.get(url);
+    if (!file) return res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('الصفحة مش موجودة');
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': file.endsWith('.woff2') ? 'public, max-age=31536000' : 'no-cache' });
+    fs.createReadStream(file).pipe(res);
+  } catch (e) {
+    if (!(e instanceof AppError)) console.error(new Date().toISOString(), url, e);
+    if (!res.headersSent) json(e instanceof AppError ? e.status : 500, { error: e instanceof AppError ? e.message : 'حصل خطأ، جرّب تاني' });
+    else res.destroy();
+  }
+});
+server.listen(PORT, () => console.log(`Noor Light: http://localhost:${PORT}`));
+for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { sqlite.close(); process.exit(0); });

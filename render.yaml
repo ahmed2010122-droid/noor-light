@@ -1,0 +1,29 @@
+# Render reads this file and sets everything up (render.com > New > Blueprint).
+services:
+  - type: web
+    name: noor-light
+    runtime: node
+    plan: starter
+    region: frankfurt
+    buildCommand: node --check server.js
+    startCommand: node server.js
+    healthCheckPath: /health
+    disk:
+      name: noor-data
+      mountPath: /var/data
+      sizeGB: 5
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATA_DIR
+        value: /var/data
+      - key: TRUST_PROXY
+        value: "1"
+      - key: IP_HEADER
+        value: cf-connecting-ip
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: OWNER_NAME
+        sync: false
+      - key: CONTACT_EMAIL
+        sync: false

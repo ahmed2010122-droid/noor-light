@@ -1,0 +1,160 @@
+// Runs the real server on a temporary folder and checks accounts, privacy and safety: `npm test`
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const PORT = 3977, base = `http://127.0.0.1:${PORT}/`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'noor-'));
+let server;
+before(async () => {
+  server = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_USERNAME: 'boss', TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', OWNER_NAME: '<b>x', CONTACT_EMAIL: 'a@b.c' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  for (let i = 0; i < 50; i++) { try { await fetch(base + 'health'); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+  throw new Error('server did not start');
+});
+after(() => { server.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+class Person {
+  async raw(name, body, headers = {}) {
+    const r = await fetch(base + 'api/' + name, { method: 'POST', body, headers: { 'X-Noor': '1', cookie: this.cookie ?? '', ...headers } });
+    const c = r.headers.get('set-cookie'); if (c) this.cookie = c.split(';')[0];
+    return { status: r.status, data: await r.json() };
+  }
+  async do(name, args = {}) { const r = await this.raw(name, JSON.stringify(args)); if (r.status !== 200) throw Object.assign(new Error(r.data.error), { status: r.status }); return r.data; }
+  no(status, name, args) { return assert.rejects(this.do(name, args), (e) => { assert.equal(e.status, status, `${name}: ${e.message}`); return true; }); }
+}
+async function join(username) { const p = new Person(); await p.do('signup', { username, name: username, password: 'password-1' }); p.id = (await p.do('me')).id; return p; }
+const befriend = async (a, b) => { await a.do('befriend', { user: b.id, act: 'add' }); await b.do('befriend', { user: a.id, act: 'add' }); };
+const sees = async (p, id) => { try { await p.do('post', { id }); return true; } catch (e) { assert.equal(e.status, 404); return false; } };
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+let a, b, c, boss;
+
+test('accounts', async () => {
+  a = await join('aaa'); b = await join('bbb'); c = await join('ccc'); boss = await join('boss');
+  const x = new Person();
+  await x.no(409, 'signup', { username: 'AAA', name: 'x', password: 'password-1' });
+  await x.no(400, 'signup', { username: 'short', name: 'x', password: '123' });
+  await x.no(401, 'login', { username: 'aaa', password: 'wrong-pass' });
+  await x.no(401, 'login', { username: 'nobody', password: 'wrong-pass' });
+  await x.no(401, 'feed');
+  assert.equal((await x.raw('feed', '{}', { 'X-Noor': '' })).status, 403);
+  await x.do('login', { username: 'aaa', password: 'password-1' }); assert.equal((await x.do('me')).id, a.id);
+  await a.do('password', { old: 'password-1', password: 'password-2' });
+  await x.no(401, 'me'); await a.do('me');
+  assert.equal((await b.do('me')).admin, 0); assert.equal((await boss.do('me')).admin, 1);
+  assert.ok(!JSON.stringify(await b.do('profile', { id: a.id })).includes('pass'));
+});
+
+test('who sees a post', async () => {
+  const mk = async (audience) => (await a.do('createPost', { text: audience, audience })).id;
+  await befriend(a, b);
+  const pub = await mk('public'), fr = await mk('friends'), uni = await mk('uni');
+  assert.deepEqual([await sees(b, pub), await sees(b, fr), await sees(b, uni)], [true, true, false]);
+  assert.deepEqual([await sees(c, pub), await sees(c, fr), await sees(c, uni)], [true, false, false]);
+  await a.do('setCircle', { user: b.id, circle: 'uni' });
+  assert.ok(await sees(b, uni));
+  assert.ok(!(await c.do('feed')).some((p) => p.id === fr || p.id === uni));
+  await c.no(404, 'like', { id: fr }); await c.no(404, 'comment', { post: fr, text: 'x' }); await c.no(404, 'comments', { post: fr });
+  await b.no(403, 'deletePost', { id: fr });
+  assert.equal((await b.do('like', { id: fr })).likes, 1); assert.equal((await b.do('like', { id: fr })).likes, 0);
+  // A one-sided request does not open anything.
+  await c.do('befriend', { user: a.id, act: 'add' }); assert.ok(!(await sees(c, fr)));
+  assert.equal((await c.do('profile', { id: a.id })).relation, 'sent');
+});
+
+test('private groups and pages', async () => {
+  const { id } = await a.do('createSpace', { kind: 'group', name: 'سر', private: true });
+  const p = await a.do('createPost', { text: 'جوه', space: id });
+  await b.no(403, 'createPost', { text: 'x', space: id }); assert.ok(!(await sees(b, p.id)));
+  assert.equal((await b.do('joinSpace', { id })).status, 'pending');
+  assert.deepEqual((await b.do('space', { id })).posts, []); assert.ok(!(await sees(b, p.id)));
+  await b.no(403, 'approve', { space: id, user: b.id, ok: true });
+  await a.do('approve', { space: id, user: b.id, ok: true }); assert.ok(await sees(b, p.id));
+  await b.no(403, 'deleteSpace', { id });
+  const page = await a.do('createSpace', { kind: 'page', name: 'صفحة' });
+  await b.do('joinSpace', { id: page.id }); await b.no(403, 'createPost', { text: 'x', space: page.id });
+});
+
+test('chat', async () => {
+  await c.no(403, 'send', { user: b.id, text: 'hi' });
+  await a.do('send', { user: b.id, text: 'أهلا' });
+  assert.equal((await b.do('me')).chats, 1);
+  assert.equal((await b.do('chat', { user: a.id })).messages[0].text, 'أهلا');
+  assert.equal((await b.do('me')).chats, 0);
+  assert.deepEqual((await c.do('chat', { user: a.id })).messages, []); assert.deepEqual(await c.do('chats'), []);
+});
+
+test('live updates reach the other person', async () => {
+  const stop = new AbortController();
+  const r = await fetch(base + 'api/events', { headers: { cookie: b.cookie }, signal: stop.signal });
+  const reader = r.body.getReader(); let got = '';
+  await a.do('send', { user: b.id, text: 'live' });
+  while (!got.includes('message')) got += new TextDecoder().decode((await reader.read()).value);
+  stop.abort();
+});
+
+test('uploads', async () => {
+  assert.equal((await a.raw('upload', '<script>alert(1)</script>')).status, 415);
+  const { data } = await a.raw('upload', PNG);
+  await b.no(400, 'createPost', { text: 'x', media: data.id }); // not b's file
+  const p = await a.do('createPost', { text: '', media: data.id, audience: 'friends' });
+  await a.no(400, 'createPost', { text: 'again', media: data.id }); // one use only
+  await a.no(400, 'createPost', { kind: 'reel', media: (await a.raw('upload', PNG)).data.id });
+  const url = base + 'media/' + data.id, get = (h) => fetch(url, { headers: h });
+  assert.equal((await get({})).status, 401);
+  const part = await get({ cookie: b.cookie, range: 'bytes=0-7' });
+  assert.equal(part.status, 206); assert.equal((await part.arrayBuffer()).byteLength, 8);
+  await a.do('deletePost', { id: p.id }); assert.equal((await get({ cookie: a.cookie })).status, 404);
+  assert.equal((await fetch(base + 'media/..%2f..%2fnoor.db', { headers: { cookie: a.cookie } })).status, 404);
+  assert.equal((await fetch(base + '%2e%2e/server.js')).status, 404);
+});
+
+test('stories are for friends', async () => {
+  await a.do('createStory', { text: 'صباح' });
+  const s = (await b.do('stories')).find((x) => x.user === a.id);
+  await b.do('viewStory', { id: s.items[0].id }); await c.no(404, 'viewStory', { id: s.items[0].id });
+  assert.equal((await a.do('stories'))[0].items[0].views, 1); assert.ok(!(await c.do('stories')).length);
+  await b.no(404, 'deleteStory', { id: s.items[0].id });
+});
+
+test('block, report, moderate', async () => {
+  const p = await c.do('createPost', { text: 'spam', audience: 'public' });
+  await b.do('report', { kind: 'post', ref: p.id, reason: 'spam' }); await b.no(403, 'reports'); await b.no(403, 'resolve', { id: 1, remove: true });
+  const r = (await boss.do('reports'))[0]; assert.equal(r.target.text, 'spam');
+  await boss.do('resolve', { id: r.id, remove: true }); assert.ok(!(await sees(c, p.id)));
+  const q = await c.do('createPost', { text: 'hey', audience: 'public' });
+  await a.do('block', { user: c.id, on: true });
+  assert.ok(!(await sees(a, q.id))); await c.no(404, 'profile', { id: a.id }); await c.no(404, 'send', { user: a.id, text: 'x' });
+  assert.ok(!(await c.do('people', { q: 'aaa' })).length);
+  await b.do('report', { kind: 'user', ref: c.id }); await boss.do('resolve', { id: (await boss.do('reports'))[0].id, remove: true });
+  await c.no(401, 'feed'); await new Person().no(403, 'login', { username: 'ccc', password: 'password-1' });
+});
+
+test('bad input never crashes the server', async () => {
+  for (const body of ['', 'null', '[]', '{', '"x"']) assert.ok((await a.raw('feed', body)).status < 500);
+  for (const args of [{ id: "1 OR 1=1" }, { id: {} }, { id: -1 }, { id: 1e99 }]) await a.no(400, 'post', args);
+  await a.no(400, 'feed', { circle: "x' OR 1" }); await a.no(404, 'constructor'); await a.no(400, 'createPost', { text: 'x'.repeat(3001) });
+  await a.do('people', { q: "%' OR 1=1 --" });
+});
+
+test('password reset and account deletion', async () => {
+  const r = spawnSync(process.execPath, ['reset-password.js', 'aaa'], { cwd: import.meta.dirname, env: { ...process.env, DATA_DIR: dir }, encoding: 'utf8' });
+  const password = r.stdout.trim().split(' ').at(-1);
+  await a.no(401, 'me'); await a.do('login', { username: 'aaa', password });
+  await a.no(403, 'deleteAccount', { password: 'nope' }); await a.do('deleteAccount', { password });
+  await a.no(401, 'me'); await b.no(404, 'profile', { id: a.id }); assert.deepEqual(await b.do('chats'), []);
+});
+
+test('login is limited', async () => {
+  const x = new Person(); let last;
+  for (let i = 0; i < 10; i++) last = (await x.raw('login', JSON.stringify({ username: 'bbb', password: 'guess' + i }))).status;
+  assert.equal(last, 429);
+  // Behind a host, one visitor's limit must not lock out everyone else.
+  assert.equal((await x.raw('login', JSON.stringify({ username: 'bbb', password: 'guess' }), { 'cf-connecting-ip': '203.0.113.9' })).status, 401);
+});
+
+test('legal pages and backup', async () => {
+  for (const f of ['privacy.html', 'terms.html']) { const t = await (await fetch(base + f)).text(); assert.ok(t.includes('&#60;b&#62;x') && t.includes('a@b.c') && !t.includes('{{')); }
+  assert.ok(fs.readdirSync(path.join(dir, 'backup')).some((f) => /^noor-\d\.db$/.test(f)));
+});

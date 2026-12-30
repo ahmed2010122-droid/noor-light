@@ -1,0 +1,391 @@
+// Noor Light: all app rules live here (who can see what, friends, groups, chat).
+// It only needs a small database object: { all(sql, ...args), get(sql, ...args), run(sql, ...args) }.
+// The server uses it with a SQLite file. The browser demo uses the same file with an in-memory SQLite.
+
+export const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, name TEXT NOT NULL, pass TEXT NOT NULL DEFAULT '', bio TEXT NOT NULL DEFAULT '', avatar TEXT, admin INTEGER NOT NULL DEFAULT 0, banned INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY, user INTEGER NOT NULL, mime TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS friends(a INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, b INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL, circle TEXT NOT NULL DEFAULT '', PRIMARY KEY(a,b));
+CREATE INDEX IF NOT EXISTS friends_b ON friends(b,status);
+CREATE TABLE IF NOT EXISTS blocks(a INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, b INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(a,b));
+CREATE TABLE IF NOT EXISTS spaces(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, private INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS members(space INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL, PRIMARY KEY(space,user));
+CREATE INDEX IF NOT EXISTS members_user ON members(user);
+CREATE TABLE IF NOT EXISTS posts(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, space INTEGER REFERENCES spaces(id) ON DELETE CASCADE, kind TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', media TEXT, audience TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS posts_user ON posts(user);
+CREATE INDEX IF NOT EXISTS posts_space ON posts(space);
+CREATE TABLE IF NOT EXISTS likes(post INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(post,user));
+CREATE TABLE IF NOT EXISTS comments(id INTEGER PRIMARY KEY, post INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, text TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS comments_post ON comments(post);
+CREATE TABLE IF NOT EXISTS stories(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, text TEXT NOT NULL DEFAULT '', media TEXT, bg INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS views(story INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(story,user));
+CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, a INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, b INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, text TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS messages_ab ON messages(a,b);
+CREATE INDEX IF NOT EXISTS messages_ba ON messages(b,a);
+CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, actor INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, ref INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS notes_user ON notes(user);
+CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, ref INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
+`;
+
+const DAY = 86400000, PAGE = 15;
+const CIRCLES = ['uni', 'work', 'hobby'];
+
+export class AppError extends Error { constructor(status, message) { super(message); this.status = status; } }
+const fail = (status, message) => { throw new AppError(status, message); };
+const gone = () => fail(404, 'المحتوى ده مش موجود أو مش متاح ليك');
+
+const text = (v, max, label, required = true) => {
+  v = typeof v === 'string' ? v.trim() : '';
+  if (required && !v) fail(400, `اكتب ${label}`);
+  if (v.length > max) fail(400, `${label} أطول من ${max} حرف`);
+  return v;
+};
+const int = (v) => (Number.isSafeInteger(v) && v > 0 ? v : fail(400, 'طلب غير صحيح'));
+const cursor = (v) => (Number.isSafeInteger(v) && v > 0 ? v : Number.MAX_SAFE_INTEGER);
+const oneOf = (v, list) => (list.includes(v) ? v : fail(400, 'اختيار غير صحيح'));
+const like = (q) => '%' + String(q ?? '').trim().slice(0, 60).replace(/[\\%_]/g, '\\$&') + '%';
+
+export function cleanUsername(v) {
+  v = String(v ?? '').trim().toLowerCase();
+  if (!/^[a-z0-9_.]{3,20}$/.test(v)) fail(400, 'اسم المستخدم من 3 لـ 20 حرف إنجليزي أو رقم');
+  return v;
+}
+
+/**
+ * @param db        the database object
+ * @param emit      (userId, type) => void, tells that person's open screens to refresh
+ * @param dropMedia (id) => void, deletes an uploaded file
+ */
+export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Date.now } = {}) {
+  const tx = (fn) => { db.run('BEGIN'); try { const r = fn(); db.run('COMMIT'); return r; } catch (e) { db.run('ROLLBACK'); throw e; } };
+  const U = 'u.id, u.name, u.username, u.avatar';
+  const user = (id) => db.get(`SELECT ${U}, u.bio, u.admin FROM users u WHERE u.id=? AND u.banned=0`, id);
+  const blocked = (a, b) => !!db.get('SELECT 1 x FROM blocks WHERE (a=? AND b=?) OR (a=? AND b=?)', a, b, b, a);
+  const areFriends = (a, b) => !!db.get("SELECT 1 x FROM friends WHERE a=? AND b=? AND status='ok'", a, b);
+  const other = (me, id) => { const u = user(int(id)); if (!u || blocked(me, u.id)) gone(); return u; };
+
+  const note = (to, actor, kind, ref = 0) => {
+    if (to === actor) return;
+    db.run('DELETE FROM notes WHERE user=? AND actor=? AND kind=? AND ref=?', to, actor, kind, ref);
+    db.run('INSERT INTO notes(user,actor,kind,ref,created) VALUES(?,?,?,?,?)', to, actor, kind, ref, now());
+    emit(to, 'note');
+  };
+
+  // Claims a fresh upload for one post, story or avatar. A file can be used once only.
+  const claim = (me, id, type) => {
+    if (id == null || id === '') return null;
+    const m = db.get('SELECT * FROM media WHERE id=? AND user=? AND used=0', String(id), me);
+    if (!m || !m.mime.startsWith(type + '/')) fail(400, 'الملف مش مناسب، ارفعه تاني');
+    db.run('UPDATE media SET used=1 WHERE id=?', m.id);
+    return m.id;
+  };
+  const drop = (id) => { if (id) { db.run('DELETE FROM media WHERE id=?', id); dropMedia(id); } };
+
+  // The one rule for who can see a post. `me` is always a number from the session.
+  const visible = (me) => `(u.banned=0
+    AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.a=p.user AND k.b=${me}) OR (k.a=${me} AND k.b=p.user))
+    AND (p.user=${me}
+      OR (p.space IS NOT NULL AND (s.private=0 OR EXISTS(SELECT 1 FROM members m WHERE m.space=p.space AND m.user=${me} AND m.status='ok')))
+      OR (p.space IS NULL AND (p.audience='public' OR EXISTS(SELECT 1 FROM friends f WHERE f.a=p.user AND f.b=${me} AND f.status='ok' AND (p.audience='friends' OR f.circle=p.audience))))))`;
+  const posts = (me, where, args = [], limit = PAGE) => db.all(`SELECT p.id, p.user, p.space, p.kind, p.text, p.media, p.audience, p.created,
+      u.name, u.username, u.avatar, s.name AS spaceName, s.kind AS spaceKind, s.owner AS spaceOwner,
+      (SELECT COUNT(*) FROM likes l WHERE l.post=p.id) AS likes,
+      EXISTS(SELECT 1 FROM likes l WHERE l.post=p.id AND l.user=${me}) AS liked,
+      (SELECT COUNT(*) FROM comments c WHERE c.post=p.id) AS comments
+    FROM posts p JOIN users u ON u.id=p.user LEFT JOIN spaces s ON s.id=p.space
+    WHERE ${visible(me)} AND ${where} ORDER BY p.id DESC LIMIT ${limit}`, ...args);
+  const post = (me, id) => posts(me, 'p.id=?', [int(id)])[0] ?? gone();
+
+  const member = (space, me) => db.get('SELECT status FROM members WHERE space=? AND user=?', space, me)?.status ?? null;
+  const spaceRow = (me, id) => {
+    const s = db.get(`SELECT s.*, (SELECT COUNT(*) FROM members m WHERE m.space=s.id AND m.status='ok') AS members FROM spaces s WHERE s.id=?`, int(id));
+    if (!s || blocked(me, s.owner)) gone();
+    s.mine = s.owner === me; s.status = member(s.id, me);
+    return s;
+  };
+
+  const removePost = (id) => { const p = db.get('SELECT media FROM posts WHERE id=?', id); if (p) { db.run('DELETE FROM posts WHERE id=?', id); drop(p.media); } };
+  const storyRule = (me) => `s.created>${now() - DAY} AND u.banned=0 AND (s.user=${me} OR EXISTS(SELECT 1 FROM friends f WHERE f.a=s.user AND f.b=${me} AND f.status='ok'))`;
+
+  const actions = {
+    me(me) {
+      const u = user(me);
+      return { ...u,
+        chats: db.get('SELECT COUNT(DISTINCT a) n FROM messages WHERE b=? AND seen=0', me).n,
+        notes: db.get('SELECT COUNT(*) n FROM notes WHERE user=? AND seen=0', me).n };
+    },
+
+    // ---- posts ----
+    feed(me, { before, circle = 'all' }) {
+      oneOf(circle, ['all', ...CIRCLES]);
+      const where = circle === 'all'
+        ? `(p.space IS NULL OR EXISTS(SELECT 1 FROM members m WHERE m.space=p.space AND m.user=${me} AND m.status='ok'))`
+        : `p.space IS NULL AND (EXISTS(SELECT 1 FROM friends f WHERE f.a=${me} AND f.b=p.user AND f.status='ok' AND f.circle='${circle}') OR (p.user=${me} AND p.audience='${circle}'))`;
+      return posts(me, `p.kind='post' AND p.id<? AND ${where}`, [cursor(before)]);
+    },
+    reels: (me, { before }) => posts(me, "p.kind='reel' AND p.id<?", [cursor(before)], 8),
+    post: (me, { id }) => post(me, id),
+    createPost(me, a) {
+      const kind = oneOf(a.kind ?? 'post', ['post', 'reel']);
+      const audience = oneOf(a.audience ?? 'friends', ['public', 'friends', ...CIRCLES]);
+      const body = text(a.text, 3000, 'المنشور', kind === 'post' && !a.media);
+      if (kind === 'reel' && !a.media) fail(400, 'اختار فيديو الأول');
+      let space = null;
+      if (a.space != null) {
+        const s = spaceRow(me, a.space);
+        if (s.kind === 'page' ? !s.mine : s.status !== 'ok') fail(403, s.kind === 'page' ? 'صاحب الصفحة بس اللي ينشر فيها' : 'انضم للجروب الأول');
+        space = s.id;
+      }
+      return tx(() => {
+        const media = claim(me, a.media, kind === 'reel' ? 'video' : 'image');
+        const { id } = db.get('INSERT INTO posts(user,space,kind,text,media,audience,created) VALUES(?,?,?,?,?,?,?) RETURNING id', me, space, kind, body, media, audience, now());
+        return post(me, id);
+      });
+    },
+    deletePost(me, { id }) {
+      const p = post(me, id);
+      if (p.user !== me && p.spaceOwner !== me) fail(403, 'مش مسموح');
+      removePost(p.id);
+    },
+    like(me, { id }) {
+      const p = post(me, id);
+      if (p.liked) db.run('DELETE FROM likes WHERE post=? AND user=?', p.id, me);
+      else { db.run('INSERT INTO likes(post,user) VALUES(?,?)', p.id, me); note(p.user, me, 'like', p.id); }
+      return post(me, id);
+    },
+    comments(me, { post: id }) {
+      const p = post(me, id);
+      return db.all(`SELECT c.id, c.user, c.text, c.created, u.name, u.avatar FROM comments c JOIN users u ON u.id=c.user
+        WHERE c.post=? AND u.banned=0 AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.a=c.user AND k.b=?) OR (k.a=? AND k.b=c.user)) ORDER BY c.id DESC LIMIT 200`, p.id, me, me).reverse()
+        .map((c) => ({ ...c, canDelete: c.user === me || p.user === me || p.spaceOwner === me }));
+    },
+    comment(me, a) {
+      const p = post(me, a.post);
+      db.run('INSERT INTO comments(post,user,text,created) VALUES(?,?,?,?)', p.id, me, text(a.text, 1000, 'التعليق'), now());
+      note(p.user, me, 'comment', p.id);
+    },
+    deleteComment(me, { id }) {
+      const c = db.get('SELECT * FROM comments WHERE id=?', int(id)) ?? gone();
+      const p = post(me, c.post);
+      if (c.user !== me && p.user !== me && p.spaceOwner !== me) fail(403, 'مش مسموح');
+      db.run('DELETE FROM comments WHERE id=?', c.id);
+    },
+
+    // ---- stories (24 hours, friends only) ----
+    stories(me) {
+      const rows = db.all(`SELECT s.id, s.user, s.text, s.media, s.bg, s.created, u.name, u.avatar,
+          EXISTS(SELECT 1 FROM views v WHERE v.story=s.id AND v.user=${me}) AS seen,
+          CASE WHEN s.user=${me} THEN (SELECT COUNT(*) FROM views v WHERE v.story=s.id) END AS views
+        FROM stories s JOIN users u ON u.id=s.user WHERE ${storyRule(me)} ORDER BY s.id`);
+      const people = new Map();
+      for (const s of rows) {
+        if (!people.has(s.user)) people.set(s.user, { user: s.user, name: s.name, avatar: s.avatar, items: [] });
+        people.get(s.user).items.push(s);
+      }
+      return [...people.values()].sort((a, b) => (b.user === me) - (a.user === me) || a.items.every((x) => x.seen) - b.items.every((x) => x.seen));
+    },
+    createStory(me, a) {
+      const body = text(a.text, 200, 'الستوري', !a.media);
+      tx(() => db.run('INSERT INTO stories(user,text,media,bg,created) VALUES(?,?,?,?,?)', me, body, claim(me, a.media, 'image'), [0, 1, 2].includes(a.bg) ? a.bg : 0, now()));
+    },
+    viewStory(me, { id }) {
+      const s = db.get(`SELECT s.id, s.user FROM stories s JOIN users u ON u.id=s.user WHERE s.id=? AND ${storyRule(me)}`, int(id)) ?? gone();
+      if (s.user !== me) db.run('INSERT OR IGNORE INTO views(story,user) VALUES(?,?)', s.id, me);
+    },
+    deleteStory(me, { id }) {
+      const s = db.get('SELECT * FROM stories WHERE id=? AND user=?', int(id), me) ?? gone();
+      db.run('DELETE FROM stories WHERE id=?', s.id); drop(s.media);
+    },
+
+    // ---- groups and pages ----
+    spaces(me, { kind, q }) {
+      return db.all(`SELECT s.id, s.kind, s.name, s.about, s.private, s.owner=${me} AS mine,
+          (SELECT status FROM members m WHERE m.space=s.id AND m.user=${me}) AS status,
+          (SELECT COUNT(*) FROM members m WHERE m.space=s.id AND m.status='ok') AS members
+        FROM spaces s JOIN users u ON u.id=s.owner WHERE s.kind=? AND u.banned=0 AND (s.name LIKE ? ESCAPE '\\' OR s.about LIKE ? ESCAPE '\\')
+          AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.a=s.owner AND k.b=${me}) OR (k.a=${me} AND k.b=s.owner))
+        ORDER BY status IS NULL, members DESC, s.id DESC LIMIT 60`, oneOf(kind, ['group', 'page']), like(q), like(q));
+    },
+    space(me, { id, before }) {
+      const s = spaceRow(me, id);
+      const open = !s.private || s.status === 'ok';
+      s.canPost = s.kind === 'page' ? s.mine : s.status === 'ok';
+      s.posts = open ? posts(me, 'p.space=? AND p.id<?', [s.id, cursor(before)]) : [];
+      s.locked = !open;
+      s.requests = s.mine ? db.all(`SELECT ${U} FROM members m JOIN users u ON u.id=m.user WHERE m.space=? AND m.status='pending'`, s.id) : [];
+      return s;
+    },
+    createSpace(me, a) {
+      const kind = oneOf(a.kind, ['group', 'page']);
+      return tx(() => {
+        const { id } = db.get('INSERT INTO spaces(kind,name,about,owner,private,created) VALUES(?,?,?,?,?,?) RETURNING id', kind, text(a.name, 60, 'الاسم'), text(a.about, 300, 'الوصف', false), me, kind === 'group' && a.private ? 1 : 0, now());
+        db.run("INSERT INTO members(space,user,status) VALUES(?,?,'ok')", id, me);
+        return { id };
+      });
+    },
+    joinSpace(me, { id }) {
+      const s = spaceRow(me, id);
+      if (s.mine) fail(400, 'إنت صاحب المكان ده');
+      if (s.status) db.run('DELETE FROM members WHERE space=? AND user=?', s.id, me);
+      else {
+        db.run('INSERT INTO members(space,user,status) VALUES(?,?,?)', s.id, me, s.private ? 'pending' : 'ok');
+        if (s.private) note(s.owner, me, 'joinAsk', s.id);
+      }
+      return { status: member(s.id, me) };
+    },
+    approve(me, a) {
+      const s = spaceRow(me, a.space); if (!s.mine) fail(403, 'مش مسموح');
+      const who = int(a.user);
+      if (member(s.id, who) !== 'pending') gone();
+      if (a.ok) { db.run("UPDATE members SET status='ok' WHERE space=? AND user=?", s.id, who); note(who, me, 'joinOk', s.id); }
+      else db.run('DELETE FROM members WHERE space=? AND user=?', s.id, who);
+    },
+    deleteSpace(me, { id }) {
+      const s = spaceRow(me, id); if (!s.mine) fail(403, 'مش مسموح');
+      for (const p of db.all('SELECT id FROM posts WHERE space=?', s.id)) removePost(p.id);
+      db.run('DELETE FROM spaces WHERE id=?', s.id);
+    },
+
+    // ---- people ----
+    people(me, { q }) {
+      return db.all(`SELECT ${U}, (SELECT status FROM friends f WHERE f.a=${me} AND f.b=u.id) AS sent, (SELECT status FROM friends f WHERE f.a=u.id AND f.b=${me}) AS got
+        FROM users u WHERE u.id<>${me} AND u.banned=0 AND (u.name LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\')
+          AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.a=u.id AND k.b=${me}) OR (k.a=${me} AND k.b=u.id))
+          ${String(q ?? '').trim() ? '' : `AND NOT EXISTS(SELECT 1 FROM friends f WHERE f.a=${me} AND f.b=u.id AND f.status='ok')`}
+        ORDER BY got IS NULL, u.id DESC LIMIT 40`, like(q), like(q));
+    },
+    friends: (me) => db.all(`SELECT ${U}, f.circle FROM friends f JOIN users u ON u.id=f.b WHERE f.a=? AND f.status='ok' AND u.banned=0 ORDER BY u.name`, me),
+    requests: (me) => db.all(`SELECT ${U} FROM friends f JOIN users u ON u.id=f.a WHERE f.b=? AND f.status='pending' AND u.banned=0`, me),
+    befriend(me, a) {
+      const u = other(me, a.user); if (u.id === me) fail(400, 'ده حسابك إنت');
+      const act = oneOf(a.act, ['add', 'remove']);
+      tx(() => {
+        if (act === 'remove') return db.run('DELETE FROM friends WHERE (a=? AND b=?) OR (a=? AND b=?)', me, u.id, u.id, me);
+        if (areFriends(me, u.id)) return;
+        // Adding someone who already asked you is the same as accepting.
+        if (db.get("SELECT 1 x FROM friends WHERE a=? AND b=? AND status='pending'", u.id, me)) {
+          db.run("UPDATE friends SET status='ok' WHERE a=? AND b=?", u.id, me);
+          db.run("INSERT OR REPLACE INTO friends(a,b,status) VALUES(?,?,'ok')", me, u.id);
+          note(u.id, me, 'friendOk', me);
+        } else {
+          db.run("INSERT OR IGNORE INTO friends(a,b,status) VALUES(?,?,'pending')", me, u.id);
+          note(u.id, me, 'friendAsk', me);
+        }
+      });
+      return actions.profile(me, { id: u.id });
+    },
+    setCircle(me, a) {
+      const u = other(me, a.user); if (!areFriends(me, u.id)) fail(400, 'لازم تكونوا أصحاب الأول');
+      db.run('UPDATE friends SET circle=? WHERE a=? AND b=?', oneOf(a.circle, ['', ...CIRCLES]), me, u.id);
+    },
+    profile(me, { id, before }) {
+      const u = other(me, id);
+      const sent = db.get('SELECT status, circle FROM friends WHERE a=? AND b=?', me, u.id), got = db.get('SELECT status FROM friends WHERE a=? AND b=?', u.id, me);
+      return { ...u, mine: u.id === me,
+        relation: sent?.status === 'ok' ? 'friend' : sent ? 'sent' : got ? 'got' : 'none', circle: sent?.circle ?? '',
+        friends: db.get("SELECT COUNT(*) n FROM friends WHERE a=? AND status='ok'", u.id).n,
+        posts: posts(me, 'p.user=? AND p.space IS NULL AND p.id<?', [u.id, cursor(before)]) };
+    },
+    updateProfile(me, a) {
+      const name = text(a.name, 40, 'الاسم'), bio = text(a.bio, 200, 'النبذة', false);
+      tx(() => {
+        db.run('UPDATE users SET name=?, bio=? WHERE id=?', name, bio, me);
+        if (a.avatar) { const old = user(me).avatar; db.run('UPDATE users SET avatar=? WHERE id=?', claim(me, a.avatar, 'image'), me); drop(old); }
+      });
+    },
+
+    // ---- private chat (friends only) ----
+    chats: (me) => db.all(`SELECT ${U}, x.text, x.created, x.a=${me} AS mine, (SELECT COUNT(*) FROM messages n WHERE n.a=u.id AND n.b=${me} AND n.seen=0) AS unread
+      FROM (SELECT CASE WHEN a=${me} THEN b ELSE a END AS who, MAX(id) AS last FROM messages WHERE a=${me} OR b=${me} GROUP BY who) t
+      JOIN messages x ON x.id=t.last JOIN users u ON u.id=t.who
+      WHERE u.banned=0 AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.a=u.id AND k.b=${me}) OR (k.a=${me} AND k.b=u.id)) ORDER BY x.id DESC`),
+    chat(me, a) {
+      const u = other(me, a.user);
+      const { changes } = db.get('SELECT COUNT(*) AS changes FROM messages WHERE a=? AND b=? AND seen=0', u.id, me);
+      if (changes) { db.run('UPDATE messages SET seen=1 WHERE a=? AND b=?', u.id, me); emit(u.id, 'seen'); }
+      return { user: u, canSend: areFriends(me, u.id),
+        messages: db.all('SELECT id, a=? AS mine, text, created, seen FROM messages WHERE ((a=? AND b=?) OR (a=? AND b=?)) AND id<? ORDER BY id DESC LIMIT 50', me, me, u.id, u.id, me, cursor(a.before)).reverse() };
+    },
+    send(me, a) {
+      const u = other(me, a.user); if (!areFriends(me, u.id)) fail(403, 'الرسايل بين الأصحاب بس');
+      db.run('INSERT INTO messages(a,b,text,created) VALUES(?,?,?,?)', me, u.id, text(a.text, 2000, 'الرسالة'), now());
+      emit(u.id, 'message');
+    },
+
+    // ---- notifications ----
+    notes(me) {
+      const rows = db.all(`SELECT n.id, n.kind, n.ref, n.seen, n.created, u.id AS actor, u.name, u.avatar, (SELECT name FROM spaces s WHERE s.id=n.ref AND n.kind LIKE 'join%') AS spaceName
+        FROM notes n JOIN users u ON u.id=n.actor WHERE n.user=? AND u.banned=0 ORDER BY n.id DESC LIMIT 60`, me);
+      db.run('UPDATE notes SET seen=1 WHERE user=?', me);
+      return rows;
+    },
+
+    // ---- safety ----
+    block(me, a) {
+      const id = int(a.user); if (id === me || !user(id)) gone();
+      if (!a.on) return void db.run('DELETE FROM blocks WHERE a=? AND b=?', me, id);
+      tx(() => {
+        db.run('INSERT OR IGNORE INTO blocks(a,b) VALUES(?,?)', me, id);
+        db.run('DELETE FROM friends WHERE (a=? AND b=?) OR (a=? AND b=?)', me, id, id, me);
+        db.run('DELETE FROM notes WHERE (user=? AND actor=?) OR (user=? AND actor=?)', me, id, id, me);
+      });
+    },
+    blockedList: (me) => db.all(`SELECT ${U} FROM blocks k JOIN users u ON u.id=k.b WHERE k.a=?`, me),
+    report(me, a) {
+      const kind = oneOf(a.kind, ['post', 'comment', 'user']), ref = int(a.ref);
+      if (kind === 'post') post(me, ref);
+      else if (kind === 'user') other(me, ref);
+      else post(me, (db.get('SELECT post FROM comments WHERE id=?', ref) ?? gone()).post);
+      if (!db.get('SELECT 1 x FROM reports WHERE user=? AND kind=? AND ref=? AND done=0', me, kind, ref))
+        db.run('INSERT INTO reports(user,kind,ref,reason,created) VALUES(?,?,?,?,?)', me, kind, ref, text(a.reason, 300, 'السبب', false), now());
+    },
+    reports(me) {
+      if (!user(me).admin) fail(403, 'للمشرفين بس');
+      return db.all('SELECT r.*, u.name AS reporter FROM reports r JOIN users u ON u.id=r.user WHERE r.done=0 ORDER BY r.id LIMIT 100').map((r) => {
+        const x = r.kind === 'user' ? db.get('SELECT name, username AS text, avatar AS media FROM users WHERE id=?', r.ref)
+          : r.kind === 'post' ? db.get('SELECT u.name, p.text, p.media, p.kind AS type FROM posts p JOIN users u ON u.id=p.user WHERE p.id=?', r.ref)
+          : db.get('SELECT u.name, c.text FROM comments c JOIN users u ON u.id=c.user WHERE c.id=?', r.ref);
+        return { ...r, target: x ?? null };
+      });
+    },
+    resolve(me, a) {
+      if (!user(me).admin) fail(403, 'للمشرفين بس');
+      const r = db.get('SELECT * FROM reports WHERE id=?', int(a.id)) ?? gone();
+      if (a.remove) {
+        if (r.kind === 'post') removePost(r.ref);
+        else if (r.kind === 'comment') db.run('DELETE FROM comments WHERE id=?', r.ref);
+        else {
+          if (r.ref === me) fail(400, 'مينفعش توقف حسابك');
+          db.run('UPDATE users SET banned=1 WHERE id=?', r.ref); db.run('DELETE FROM sessions WHERE user=?', r.ref);
+        }
+      }
+      db.run('UPDATE reports SET done=1 WHERE kind=? AND ref=?', r.kind, r.ref);
+    },
+  };
+
+  return {
+    call(name, me, args) {
+      if (!Object.hasOwn(actions, name)) fail(404, 'طلب غير معروف');
+      if (!Number.isSafeInteger(me) || !user(me)) fail(401, 'سجّل دخولك الأول');
+      return actions[name](me, args && typeof args === 'object' ? args : {}) ?? { ok: true };
+    },
+    createUser({ name, username, pass = '', admin = 0 }) {
+      username = cleanUsername(username); name = text(name, 40, 'الاسم');
+      if (db.get('SELECT 1 x FROM users WHERE username=?', username)) fail(409, 'اسم المستخدم ده محجوز، جرّب غيره');
+      return db.get('INSERT INTO users(username,name,pass,admin,created) VALUES(?,?,?,?,?) RETURNING id', username, name, pass, admin ? 1 : 0, now()).id;
+    },
+    deleteUser(id) {
+      const files = db.all('SELECT id FROM media WHERE user=?', id);
+      const inMySpaces = db.all('SELECT p.media AS id FROM posts p JOIN spaces s ON s.id=p.space WHERE s.owner=? AND p.media IS NOT NULL', id);
+      db.run('DELETE FROM users WHERE id=?', id);
+      for (const f of [...files, ...inMySpaces]) drop(f.id);
+    },
+    // Expired stories, uploads nobody used, and old sessions.
+    cleanup() {
+      for (const s of db.all('SELECT id, media FROM stories WHERE created<?', now() - DAY)) { db.run('DELETE FROM stories WHERE id=?', s.id); drop(s.media); }
+      for (const m of db.all('SELECT id FROM media WHERE used=0 AND created<?', now() - DAY)) drop(m.id);
+      db.run('DELETE FROM sessions WHERE expires<?', now());
+    },
+  };
+}

@@ -1,0 +1,393 @@
+import { backend } from './backend.js';
+
+const $ = (s, el = document) => el.querySelector(s);
+const app = $('#app');
+const { call } = backend;
+let me = null, stack = [{ name: 'home' }], ticket = 0;
+const memo = { circle: 'all', tab: 'group', q: '', feed: new Map() };
+
+// Everything people typed goes through esc() before it joins the page.
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const num = (n) => Number(n).toLocaleString('ar-EG');
+const CIRCLES = { uni: 'الجامعة', work: 'الشغل', hobby: 'هواياتي' };
+const AUDIENCE = { friends: 'أصحابي', public: 'كل الناس', ...Object.fromEntries(Object.entries(CIRCLES).map(([k, v]) => [k, 'دايرة ' + v])) };
+
+const PATHS = {
+  home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', reels: '<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M10 9l5 3-5 3z"/>',
+  groups: '<circle cx="9" cy="8" r="4"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6M16 4.500a4 4 0 0 1 0 7M19 14.500c2 1 3 3 3 5.500"/>',
+  chat: '<path d="M4 5h16v11H11l-5 4v-4H4z"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3-7 8-7s8 3 8 7"/>',
+  lamp: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.500c.7.700 1 1.500 1 2.500h6c0-1 .3-1.800 1-2.500A6 6 0 0 0 12 3z"/>',
+  bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4"/>', search: '<circle cx="11" cy="11" r="6"/><path d="M16 16l5 5"/>',
+  back: '<path d="M5 12h14M13 6l6 6-6 6"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.500"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  photo: '<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M4 17l5-5 4 4 3-3 4 4"/><circle cx="15" cy="9.500" r="1"/>', send: '<path d="M20 4L3 11l7 3 3 7z"/>', plus: '<path d="M12 5v14M5 12h14"/>', gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  sound: '<path d="M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6"/>',
+};
+const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`;
+const LOGO = '<svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M9 29V18a7 7 0 0 1 14 0v11z" fill="#FFC93C"/><path d="M16 3v4M6 7l3 3M26 7l-3 3M2 17h3M27 17h3" stroke="#fff" stroke-width="2.500" stroke-linecap="round" fill="none"/></svg>';
+const TINT = ['#F6D98A', '#BFD9D3', '#EBC3AC', '#D5DDA9', '#C5D3EA'];
+const av = (u, cls = '', id = u.id) => `<span class="av ${cls}" style="background:${TINT[Number(id) % 5] || TINT[0]}" aria-hidden="true">${u.avatar ? `<img src="${esc(backend.media(u.avatar))}" alt="">` : esc([...String(u.name || '؟')][0])}</span>`;
+function ago(t) {
+  const s = (Date.now() - t) / 1000, rtf = new Intl.RelativeTimeFormat('ar-EG'), f = { format: (n, unit) => rtf.format(n, unit).replace(/^قبل/, 'من') };
+  if (s < 60) return 'دلوقتي'; if (s < 3600) return f.format(-Math.floor(s / 60), 'minute'); if (s < 86400) return f.format(-Math.floor(s / 3600), 'hour');
+  if (s < 604800) return f.format(-Math.floor(s / 86400), 'day');
+  return new Date(t).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+const clock = (t) => new Date(t).toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' });
+let toastTimer;
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 3200); }
+
+// ---- dialogs ----
+function modal(html, cls = '') {
+  const d = document.createElement('dialog'); d.className = cls; d.innerHTML = html;
+  document.body.append(d); d.addEventListener('close', () => d.remove());
+  d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+  d.showModal(); return d;
+}
+const ask = (q, yes, input) => new Promise((done) => {
+  const d = modal(`<form method="dialog" class="col"><h2>${esc(q)}</h2>${input ? `<label>${esc(input.label)}<input name="v" type="${input.type || 'text'}" maxlength="300" autocomplete="${input.type ? 'current-password' : 'off'}"></label>` : ''}
+    <div class="row"><button class="btn ${input && !input.type ? '' : 'bad'} grow" value="yes">${esc(yes)}</button><button class="btn soft grow" value="no" formnovalidate>إلغاء</button></div></form>`);
+  d.addEventListener('close', () => done(d.returnValue === 'yes' ? (input ? $('input', d).value : true) : null));
+});
+const menu = (items) => new Promise((done) => {
+  const list = items.filter(Boolean);
+  const d = modal(`<form method="dialog" class="col" style="gap:2px">${list.map(([k, l]) => `<button class="item" value="${k}">${esc(l)}</button>`).join('')}<button class="item mute" value="">إلغاء</button></form>`);
+  d.addEventListener('close', () => done(d.returnValue || null));
+});
+
+// ---- photos and videos ----
+async function shrink(file, max = 1440) { // smaller, and drops the location a phone hides in photos
+  let img; try { img = await createImageBitmap(file); } catch { throw new Error('الصورة دي مش مدعومة، جرّب JPG أو PNG'); }
+  const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+  return new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.84));
+}
+const picks = new WeakMap(); // form -> chosen file
+function preview(form, file) {
+  picks.set(form, file); const box = $('.pick', form);
+  const old = $('img,video', box); if (old) URL.revokeObjectURL(old.src);
+  if (!file) return void (box.innerHTML = '');
+  const src = URL.createObjectURL(file);
+  box.innerHTML = `${file.type.startsWith('video/') ? '<video muted playsinline controls></video>' : '<img alt="الصورة المختارة">'}<button type="button" class="ico" data-a="unpick" aria-label="شيل الملف">${icon('close')}</button>`;
+  $('img,video', box).src = src;
+}
+async function uploadPick(form) {
+  const f = picks.get(form); if (!f) return null;
+  if (f.type.startsWith('video/')) { if (f.size > 40 << 20) throw new Error('الفيديو أكبر من 40 ميجا'); return backend.upload(f); }
+  return backend.upload(await shrink(f));
+}
+const photoButton = (label = 'صورة') => `<label class="ico" title="${label}" style="background:var(--bg)">${icon('photo')}<input type="file" accept="image/*" data-pick aria-label="${label}"></label>`;
+
+// ---- pieces ----
+const place = (p) => p.space ? esc(p.spaceName) : esc(AUDIENCE[p.audience]);
+function card(p) {
+  return `<article class="card post" data-post="${p.id}"><div class="row">
+    <button data-a="profile" data-id="${p.user}" aria-label="حساب ${esc(p.name)}">${av(p, '', p.user)}</button>
+    <div class="grow"><button class="who" data-a="${p.spaceKind === 'page' ? 'space' : 'profile'}" data-id="${p.spaceKind === 'page' ? p.space : p.user}">${esc(p.spaceKind === 'page' ? p.spaceName : p.name)}</button>
+    <div class="mute">${p.space && p.spaceKind === 'group' ? `<button data-a="space" data-id="${p.space}" style="text-decoration:underline">${place(p)}</button>` : p.space ? 'صفحة' : place(p)}، ${ago(p.created)}</div></div>
+    <button class="ico" data-a="postMenu" data-id="${p.id}" aria-label="خيارات المنشور">${icon('more')}</button></div>
+    ${p.text ? `<p class="text">${esc(p.text)}</p>` : ''}
+    ${p.media ? (p.kind === 'reel' ? `<video src="${esc(backend.media(p.media))}" controls playsinline preload="metadata"></video>` : `<img src="${esc(backend.media(p.media))}" alt="صورة من ${esc(p.name)}" loading="lazy">`) : ''}
+    <div class="acts"><button data-a="like" data-id="${p.id}" aria-pressed="${!!p.liked}">${icon('lamp')}${p.liked ? 'نوّرتها' : 'نوّر'} ${num(p.likes)}</button>
+    <button data-a="comments" data-id="${p.id}" aria-expanded="false">${icon('chat')}تعليق ${num(p.comments)}</button></div><div class="coms" hidden></div></article>`;
+}
+function posts(list, empty) {
+  list.forEach((p) => memo.feed.set(p.id, p));
+  return list.length ? list.map(card).join('') + (list.length >= 15 ? `<button class="btn soft" data-a="older" data-before="${list.at(-1).id}">منشورات أقدم</button>` : '') : `<p class="empty">${empty}</p>`;
+}
+const composer = (space) => `<form class="card composer" data-f="post" ${space ? `data-space="${space}"` : ''}>
+  <textarea name="text" rows="2" maxlength="3000" aria-label="منشور جديد" placeholder="بتفكر في إيه؟"></textarea><div class="pick"></div>
+  <div class="row">${photoButton()}${space ? '<span class="grow"></span>' : `<select name="audience" aria-label="مين يشوف المنشور">${Object.entries(AUDIENCE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>`}<button class="btn">انشر</button></div></form>`;
+const person = (u, right) => `<div class="card row"><button data-a="profile" data-id="${u.id}" class="row grow" style="text-align:start">${av(u)}<span class="grow"><b class="who">${esc(u.name)}</b><br><bdi class="mute">@${esc(u.username)}</bdi></span></button>${right}</div>`;
+const relation = (u) => ({
+  friend: `<button class="btn soft" data-a="friend" data-id="${u.id}" data-act="remove">أصحاب</button>`,
+  sent: `<button class="btn soft" data-a="friend" data-id="${u.id}" data-act="remove">إلغاء الطلب</button>`,
+  got: `<button class="btn" data-a="friend" data-id="${u.id}" data-act="add">اقبل</button><button class="btn soft" data-a="friend" data-id="${u.id}" data-act="remove">ارفض</button>`,
+  none: `<button class="btn" data-a="friend" data-id="${u.id}" data-act="add">إضافة صديق</button>`,
+}[u.relation]);
+const searchBox = (value, placeholder) => `<input type="search" data-search value="${esc(value)}" placeholder="${placeholder}" aria-label="${placeholder}">`;
+
+// ---- screens: each returns { title, html, ... } ----
+const screens = {
+  async home() {
+    const [feed, st] = await Promise.all([call('feed', { circle: memo.circle }), call('stories')]);
+    const mine = st.find((s) => s.user === me.id);
+    return { root: true, brand: true, html: `<div class="stories"><button class="add" data-a="newStory">${`<span class="av">${icon('plus')}</span>`}<span>ستوري جديد</span></button>
+      ${st.map((s) => `<button class="${s.items.every((x) => x.seen) || s === mine ? 'seen' : ''}" data-a="story" data-id="${s.user}">${av(s, '', s.user)}<span>${s === mine ? 'قصتك' : esc(s.name)}</span></button>`).join('')}</div>
+      <div class="list"><div class="tabs" role="group" aria-label="الدواير">${Object.entries({ all: 'الكل', ...CIRCLES }).map(([k, v]) => `<button data-a="circle" data-id="${k}" aria-pressed="${memo.circle === k}">${v}</button>`).join('')}</div>
+      ${composer()}<div class="col" id="posts">${posts(feed, memo.circle === 'all' ? 'لسه مفيش منشورات. اكتب أول منشور، أو دوّر على أصحابك من علامة البحث.' : 'مفيش منشورات في الدايرة دي. افتح حساب أي صاحب ليك وحطه في الدايرة.')}</div></div>` };
+  },
+  async reels() {
+    const list = await call('reels'); list.forEach((p) => memo.feed.set(p.id, p));
+    return { root: true, title: 'لمحات', right: `<button class="btn" data-a="newReel">${icon('plus')}لمحة</button>`, after: playReels,
+      html: list.length ? `<div class="reels" tabindex="0" aria-label="الفيديوهات">${list.map((p) => `<section class="reel" data-reel="${p.id}"><video src="${esc(backend.media(p.media))}" loop muted playsinline preload="metadata" data-a="sound" aria-label="فيديو من ${esc(p.name)}"></video>
+        <div class="side"><button data-a="like" data-id="${p.id}" aria-pressed="${!!p.liked}">${icon('lamp')}${num(p.likes)}</button><button data-a="post" data-id="${p.id}" aria-label="التعليقات">${icon('chat')}${num(p.comments)}</button><button data-a="sound" aria-label="الصوت">${icon('sound')}</button></div>
+        <div class="info"><div class="row"><button class="who grow" data-a="profile" data-id="${p.user}">${esc(p.name)}</button><button class="ico" data-a="postMenu" data-id="${p.id}" aria-label="خيارات">${icon('more')}</button></div>${p.text ? `<p class="text">${esc(p.text)}</p>` : ''}</div></section>`).join('')}</div>` : '<p class="empty">لسه مفيش لمحات. انزّل أول فيديو قصير.</p>' };
+  },
+  async spaces() {
+    return { root: true, title: 'الجروبات والصفحات', right: `<button class="btn" data-a="newSpace">${icon('plus')}جديد</button>`,
+      html: `<div class="list"><div class="tabs"><button data-a="tab" data-id="group" aria-pressed="${memo.tab === 'group'}">جروبات</button><button data-a="tab" data-id="page" aria-pressed="${memo.tab === 'page'}">صفحات</button></div>${searchBox(memo.q, 'دوّر بالاسم')}<div class="col" id="results">${await results.spaces(memo.q)}</div></div>` };
+  },
+  async space({ id }) {
+    const s = await call('space', { id });
+    return { title: s.name, right: s.mine ? `<button class="ico" data-a="deleteSpace" data-id="${s.id}" aria-label="خيارات">${icon('more')}</button>` : '', html: `<div class="hero">${av(s, 'mid')}<h1>${esc(s.name)}</h1>${s.about ? `<p class="text">${esc(s.about)}</p>` : ''}
+      <p class="mute">${s.kind === 'group' ? (s.private ? 'جروب خاص' : 'جروب عام') : 'صفحة'}، ${s.kind === 'group' ? 'الأعضاء' : 'المتابعين'}: ${num(s.members)}</p>${s.mine ? '' : `<button class="btn ${s.status ? 'soft' : ''}" data-a="join" data-id="${s.id}" data-stay="1">${joinLabel(s)}</button>`}</div>
+      <div class="list">${s.requests.length ? `<h2>طلبات الانضمام</h2>${s.requests.map((u) => person(u, `<button class="btn" data-a="approve" data-id="${u.id}" data-space="${s.id}" data-ok="1">اقبل</button><button class="btn soft" data-a="approve" data-id="${u.id}" data-space="${s.id}">ارفض</button>`)).join('')}` : ''}
+      ${s.canPost ? composer(s.id) : ''}<div class="col" id="posts">${s.locked ? '<p class="empty">الجروب ده خاص. المنشورات بتظهر للأعضاء بس.</p>' : posts(s.posts, 'لسه مفيش منشورات هنا.')}</div></div>` };
+  },
+  async chats() {
+    const list = await call('chats');
+    return { root: true, title: 'المحادثات', right: `<button class="btn" data-a="friends">${icon('plus')}محادثة</button>`, html: list.length ? `<div>${list.map((c) => `<button class="chatrow ${c.unread ? 'new' : ''}" data-a="chat" data-id="${c.id}">${av(c)}<span class="grow"><b>${esc(c.name)}</b><p>${c.mine ? 'إنت: ' : ''}${esc(c.text)}</p></span><span style="text-align:end"><span class="mute">${ago(c.created)}</span>${c.unread ? `<br><span class="count" style="display:inline-block">${num(c.unread)}</span>` : ''}</span></button>`).join('')}</div>` : '<p class="empty">لسه مفيش محادثات. اختار صاحب وابدأ الكلام.</p>' };
+  },
+  async chat({ id }) {
+    const c = await call('chat', { user: id });
+    return { title: c.user.name, left: av(c.user), titleTo: id, bottom: true, html: `<div class="msgs">${c.messages.length ? c.messages.map((m) => `<div class="msg ${m.mine ? 'me' : ''}"><span class="text">${esc(m.text)}</span><small>${Date.now() - m.created > 86400000 ? ago(m.created) + '، ' : ''}${clock(m.created)}${m.mine && m.seen ? '، اتشافت' : ''}</small></div>`).join('') : '<p class="empty">ابدأ المحادثة برسالة.</p>'}</div>`,
+      bar: c.canSend ? `<form class="send" data-f="message" data-id="${id}"><input name="text" id="msg" maxlength="2000" autocomplete="off" placeholder="اكتب رسالة" aria-label="رسالة"><button class="btn" aria-label="إرسال">${icon('send')}</button></form>` : '<p class="mute" style="text-align:center">الرسايل بين الأصحاب بس.</p>' };
+  },
+  async profile({ id }) {
+    const u = await call('profile', { id: id ?? me.id });
+    return { root: !id, title: u.mine ? 'حسابي' : u.name, right: u.mine ? `<button class="ico" data-a="settings" aria-label="الإعدادات">${icon('gear')}</button>` : `<button class="ico" data-a="userMenu" data-id="${u.id}" aria-label="خيارات">${icon('more')}</button>`,
+      html: `<div class="hero">${av(u, 'big')}<h1>${esc(u.name)}</h1><bdi class="mute">@${esc(u.username)}</bdi>${u.bio ? `<p class="text">${esc(u.bio)}</p>` : ''}
+        <div class="row">${u.mine ? `<button class="btn" data-a="editProfile">تعديل الحساب</button><button class="btn soft" data-a="friends">أصحابي ${num(u.friends)}</button>` : `${relation(u)}${u.relation === 'friend' ? `<button class="btn" data-a="chat" data-id="${u.id}">رسالة</button>` : ''}`}</div></div>
+      <div class="list">${u.relation === 'friend' ? `<label class="card">${esc(u.name)} في دايرة<select data-circle="${u.id}">${Object.entries({ '': 'من غير دايرة', ...CIRCLES }).map(([k, v]) => `<option value="${k}" ${u.circle === k ? 'selected' : ''}>${v}</option>`).join('')}</select><span class="mute">الدايرة بتحدد مين يشوف منشوراتك، والاختيار ده مش بيظهر لحد غيرك.</span></label>` : ''}
+      <div class="col" id="posts">${posts(u.posts, u.mine ? 'لسه منشرتش حاجة.' : 'مفيش منشورات متاحة ليك.')}</div></div>` };
+  },
+  async friends() {
+    const [req, list] = await Promise.all([call('requests'), call('friends')]);
+    return { title: 'أصحابي', right: `<button class="ico" data-a="search" aria-label="بحث عن ناس">${icon('search')}</button>`, html: `<div class="list">${req.length ? `<h2>طلبات صداقة</h2>${req.map((u) => person(u, relation({ ...u, relation: 'got' }))).join('')}<h2>أصحابي</h2>` : ''}
+      ${list.length ? list.map((u) => person(u, `${u.circle ? `<span class="mute">${CIRCLES[u.circle]}</span>` : ''}<button class="btn" data-a="chat" data-id="${u.id}">رسالة</button>`)).join('') : '<p class="empty">لسه مضفتش أصحاب. دوّر عليهم من علامة البحث.</p>'}</div>` };
+  },
+  async search() { return { title: 'دوّر على ناس', html: `<div class="list">${searchBox('', 'الاسم أو اسم المستخدم')}<div class="col" id="results">${await results.search('')}</div></div>` }; },
+  async post({ id }) { return { title: 'المنشور', html: `<div class="list">${posts([await call('post', { id })], '')}</div>`, after: () => H.comments($('[data-a=comments]')) }; },
+  async notes() {
+    const list = await call('notes'); me.notes = 0;
+    const say = { like: 'نوّر منشورك', comment: 'علّق على منشورك', friendAsk: 'بعتلك طلب صداقة', friendOk: 'قبل طلب الصداقة', joinAsk: 'عايز ينضم لجروب', joinOk: 'قبل انضمامك لجروب' };
+    return { title: 'الإشعارات', html: list.length ? list.map((n) => `<button class="chatrow ${n.seen ? '' : 'new'}" data-a="${n.kind.startsWith('join') ? 'space' : n.kind.startsWith('friend') ? 'profile' : 'post'}" data-id="${n.ref}">${av(n, '', n.actor)}<span class="grow"><b>${esc(n.name)}</b> ${say[n.kind]}${n.spaceName ? ' ' + esc(n.spaceName) : ''}<br><span class="mute">${ago(n.created)}</span></span></button>`).join('') : '<p class="empty">مفيش إشعارات جديدة.</p>' };
+  },
+  async settings() {
+    const blocked = await call('blockedList');
+    return { title: 'الإعدادات', html: `<div class="list">${me.admin ? '<button class="btn" data-a="reports">مراجعة البلاغات</button>' : ''}
+      ${backend.demo ? '<p class="card">دي نسخة تجربة، فمفيش كلمة سر ولا تسجيل خروج.</p><button class="btn soft" data-a="reset">ابدأ التجربة من الأول</button>' : `<form class="card col" data-f="password"><h2>تغيير كلمة السر</h2><label>كلمة السر الحالية<input name="old" type="password" autocomplete="current-password" required></label><label>كلمة السر الجديدة<input name="password" type="password" minlength="8" autocomplete="new-password" required></label><button class="btn dark">حفظ</button></form>`}
+      <h2>المحظورين</h2>${blocked.length ? blocked.map((u) => `<div class="card row">${av(u)}<b class="grow">${esc(u.name)}</b><button class="btn soft" data-a="unblock" data-id="${u.id}">فك الحظر</button></div>`).join('') : '<p class="mute">مفيش حد محظور.</p>'}
+      ${backend.demo ? '' : '<button class="btn soft" data-a="logout">تسجيل الخروج</button><button class="btn bad" data-a="deleteAccount">حذف الحساب نهائيًا</button><p class="mute">' + LEGAL + '</p>'}</div>` };
+  },
+  async reports() {
+    const list = await call('reports'), kinds = { post: 'منشور', comment: 'تعليق', user: 'حساب' };
+    return { title: 'البلاغات', html: `<div class="list">${list.map((r) => `<div class="card col"><div><b>${kinds[r.kind]} ${esc(r.target?.name ?? 'اتحذف')}</b><p class="mute">بلاغ من ${esc(r.reporter)}، ${ago(r.created)}</p></div>${r.target?.text ? `<p class="text">${esc(r.target.text)}</p>` : ''}${r.target?.media ? (r.target.type === 'reel' ? `<video controls playsinline src="${esc(backend.media(r.target.media))}" style="max-height:240px"></video>` : `<img src="${esc(backend.media(r.target.media))}" alt="المحتوى المبلغ عنه" style="max-width:100%;max-height:240px;object-fit:contain">`) : ''}${r.reason ? `<p>السبب: ${esc(r.reason)}</p>` : ''}
+      <div class="row"><button class="btn bad grow" data-a="resolve" data-id="${r.id}" data-remove="1">${r.kind === 'user' ? 'إيقاف الحساب' : 'حذف'}</button><button class="btn soft grow" data-a="resolve" data-id="${r.id}">تجاهل</button></div></div>`).join('') || '<p class="empty">مفيش بلاغات مفتوحة.</p>'}</div>` };
+  },
+};
+const joinLabel = (s) => s.kind === 'page' ? (s.status ? 'متابَعة' : 'متابعة') : s.status === 'ok' ? 'عضو' : s.status ? 'الطلب اتبعت' : 'انضم';
+const results = {
+  spaces: async (q) => (await call('spaces', { kind: memo.tab, q })).map((s) => `<div class="card row"><button class="row grow" style="text-align:start" data-a="space" data-id="${s.id}">${av(s, 'mid')}<span class="grow"><b class="who">${esc(s.name)}</b><br><span class="mute">${esc(s.about || (s.private ? 'جروب خاص' : ''))}</span></span></button>${s.mine ? '<span class="mute">بتاعك</span>' : `<button class="btn ${s.status ? 'soft' : ''}" data-a="join" data-id="${s.id}">${joinLabel(s)}</button>`}</div>`).join('') || '<p class="empty">مفيش نتيجة. جرّب اسم تاني، أو اعمل واحد جديد.</p>',
+  search: async (q) => (await call('people', { q })).map((u) => person(u, relation({ ...u, relation: u.sent === 'ok' ? 'friend' : u.sent ? 'sent' : u.got ? 'got' : 'none' }))).join('') || '<p class="empty">مفيش حد بالاسم ده.</p>',
+};
+
+// ---- drawing ----
+const NAV = [['home', 'home', 'الرئيسية'], ['reels', 'reels', 'لمحات'], ['spaces', 'groups', 'جروبات'], ['chats', 'chat', 'محادثات'], ['profile', 'user', 'حسابي']];
+const badge = (n) => n ? `<span class="dot">${num(Math.min(n, 99))}</span>` : '';
+function drawNav() {
+  const cur = stack[0].name, el = $('#nav'); if (!el) return;
+  el.innerHTML = NAV.map(([k, i, l]) => `<button data-a="nav" data-id="${k}" ${cur === k ? 'aria-current="page"' : ''}>${icon(i)}${l}${k === 'chats' ? badge(me.chats) : ''}</button>`).join('');
+  const b = $('#bell'); if (b) b.innerHTML = icon('bell') + badge(me.notes);
+}
+async function draw({ keep = false, scroll } = {}) {
+  const route = stack.at(-1), t = ++ticket;
+  let v;
+  try { v = await screens[route.name](route); } catch (e) {
+    if (e.status === 401) return gate();
+    if (t !== ticket) return;
+    v = { title: 'نور لايت', root: stack.length === 1, html: `<div class="empty"><p>${esc(e.message)}</p><br><button class="btn" data-a="retry">جرّب تاني</button></div>` };
+  }
+  if (t !== ticket) return;
+  const main = $('#main'), y = keep && main ? main.scrollTop : scroll ?? 0, typed = keep ? $('#msg')?.value : '', focused = document.activeElement?.id === 'msg';
+  const atEnd = main && main.scrollHeight - main.scrollTop - main.clientHeight < 80;
+  app.innerHTML = `${demoBar()}<header id="top">${v.root ? '' : `<button class="ico" data-a="back" aria-label="رجوع">${icon('back')}</button>`}${v.brand ? LOGO : v.left ?? ''}
+    <h1 ${v.titleTo ? `data-a="profile" data-id="${v.titleTo}"` : ''}>${v.brand ? 'نور لايت' : esc(v.title)}</h1>
+    ${v.brand ? `<button class="ico" data-a="search" aria-label="بحث عن ناس">${icon('search')}</button><button class="ico" id="bell" data-a="notes" aria-label="الإشعارات"></button>` : v.right ?? ''}</header>
+    <main id="main">${v.html}</main>${v.bar ? `<div class="bar">${v.bar}</div>` : ''}${v.bar || !v.root ? '' : '<nav id="nav" aria-label="التنقل الرئيسي"></nav>'}`;
+  drawNav();
+  const m = $('#main'); m.scrollTop = v.bottom && (!keep || atEnd) ? m.scrollHeight : y;
+  if (typed) $('#msg').value = typed; if (focused) $('#msg')?.focus();
+  v.after?.();
+}
+const demoBar = () => backend.demo ? `<div class="demo"><span>نسخة تجربة على جهازك</span><select data-switch aria-label="بدّل الحساب">${backend.people().map((p) => `<option value="${p.id}" ${p.id === me.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>` : '';
+function go(name, extra = {}) {
+  stack.at(-1).y = $('#main')?.scrollTop; stack.push({ name, ...extra });
+  try { history.pushState({ d: stack.length }, ''); } catch {}
+  return draw();
+}
+function back() { if (stack.length > 1) { stack.pop(); draw({ scroll: stack.at(-1).y }); } }
+addEventListener('popstate', () => { const d = $('dialog[open]'); if (d) d.close(); else back(); });
+// The Android app asks this when the phone's back button is pressed. false means: leave the app.
+window.noorBack = () => {
+  const d = [...document.querySelectorAll('dialog[open]')].at(-1);
+  if (d) d.close(); else if (stack.length > 1) back(); else if (me && stack[0].name !== 'home') H.nav(null, 'home'); else return false;
+  return true;
+};
+async function refreshMe() { me = await call('me'); drawNav(); }
+
+// ---- sign in ----
+const LEGAL = '<a href="terms.html" target="_blank">شروط الاستخدام</a> و<a href="privacy.html" target="_blank">سياسة الخصوصية</a>';
+function gate(mode = 'login') {
+  ticket++; me = null; backend.stop(); const up = mode === 'signup';
+  app.innerHTML = `<main class="gate"><div>${`<div style="text-align:center">${LOGO}</div>`}<h1>نور لايت</h1><p>أصحابك وجروباتك، وكل دايرة تشوف اللي يخصها.</p></div>
+    <form class="col" data-f="${mode}"><h2>${up ? 'حساب جديد' : 'تسجيل الدخول'}</h2>
+    ${up ? '<label>الاسم<input name="name" maxlength="40" autocomplete="name" required></label>' : ''}
+    <label>اسم المستخدم<input name="username" dir="ltr" autocapitalize="none" spellcheck="false" autocomplete="username" maxlength="20" required ${up ? 'pattern="[A-Za-z0-9_.]{3,20}" title="من 3 لـ 20 حرف إنجليزي أو رقم" placeholder="ahmed_99"' : ''}></label>
+    <label>كلمة السر${up ? ' (8 حروف على الأقل)' : ''}<input name="password" type="password" dir="ltr" ${up ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'} required></label>
+    ${up ? `<p class="mute">بإنشاء الحساب إنت موافق على ${LEGAL}.</p>` : ''}
+    <button class="btn wide">${up ? 'إنشاء الحساب' : 'دخول'}</button><button type="button" class="btn soft wide" data-a="gate" data-id="${up ? 'login' : 'signup'}">${up ? 'عندي حساب' : 'اعمل حساب جديد'}</button></form></main>`;
+}
+async function enter() {
+  try { me = await call('me'); } catch (e) { if (e.status === 401) return gate(); app.innerHTML = `<div class="empty"><p>${esc(e.message)}</p><br><button class="btn" data-a="restart">جرّب تاني</button></div>`; return; }
+  stack = [{ name: 'home' }]; memo.feed.clear(); await draw();
+  let timer; // several events close together cause one refresh
+  backend.listen((type) => { clearTimeout(timer); timer = setTimeout(() => { if (!me) return; refreshMe().catch(() => {}); const at = stack.at(-1).name; if ((type !== 'note' && at === 'chat') || (at === 'chats' && type === 'message')) draw({ keep: true }); }, 150); });
+}
+
+// ---- reels ----
+let sound = false;
+function playReels() {
+  const box = $('.reels'); if (!box) return;
+  const io = new IntersectionObserver((es) => es.forEach((e) => { const v = e.target; if (e.isIntersecting) { v.muted = !sound; v.play().catch(() => {}); } else v.pause(); }), { root: box, threshold: 0.6 });
+  box.querySelectorAll('video').forEach((v) => io.observe(v));
+}
+
+// ---- stories ----
+async function openStory(id) {
+  const s = (await call('stories')).find((x) => x.user === id); if (!s) return draw();
+  let i = Math.max(0, s.items.findIndex((x) => !x.seen)); if (id === me.id) i = 0;
+  const d = modal('', 'story');
+  const show = () => {
+    const x = s.items[i]; if (!x) return d.close();
+    call('viewStory', { id: x.id }).catch(() => {});
+    d.innerHTML = `<div class="st"><div class="bars">${s.items.map((_, n) => `<i class="${n <= i ? 'on' : ''}"></i>`).join('')}</div><div class="row">${av(s, '', s.user)}<div class="grow"><b>${esc(s.name)}</b><br><span style="font-size:13px">${ago(x.created)}${x.views != null ? `، شافها ${num(x.views)}` : ''}</span></div>${id === me.id ? '<button class="btn soft" data-s="del">حذف</button>' : ''}<button class="ico" data-s="x" aria-label="إغلاق">${icon('close')}</button></div>
+      <div class="stage ${x.media ? '' : 'bg' + Number(x.bg)}">${x.media ? `<img src="${esc(backend.media(x.media))}" alt="ستوري ${esc(s.name)}">` : ''}${x.text ? `<p>${esc(x.text)}</p>` : ''}<button class="tap prev" data-s="-1" aria-label="السابق"></button><button class="tap next" data-s="1" aria-label="التالي"></button></div></div>`;
+  };
+  d.addEventListener('click', async (e) => {
+    const k = e.target.closest('[data-s]')?.dataset.s; if (!k) return;
+    if (k === 'x') return d.close();
+    if (k === 'del') { try { await call('deleteStory', { id: s.items[i].id }); } catch (er) { toast(er.message); } return d.close(); }
+    i = Math.max(0, i + Number(k)); show();
+  });
+  d.addEventListener('close', () => draw({ keep: true })); show();
+}
+
+// ---- actions ----
+const reload = () => draw({ keep: true });
+const H = {
+  nav(_, id) { stack = [{ name: id }]; memo.q = ''; return draw(); },
+  back: () => { if (history.state?.d > 1) history.back(); else back(); },
+  retry: () => draw(), restart: () => enter(), gate: (_, id) => gate(id),
+  profile: (_, id) => go('profile', { id }), space: (_, id) => go('space', { id }), post: (_, id) => go('post', { id }), chat: (_, id) => go('chat', { id }),
+  friends: () => go('friends'), search: () => go('search'), notes: () => go('notes'), settings: () => go('settings'), reports: () => go('reports'),
+  circle(_, id) { memo.circle = id; return reload(); }, tab(_, id) { memo.tab = id; return reload(); },
+  async like(el, id) {
+    const p = await call('like', { id }); memo.feed.set(id, p);
+    el.setAttribute('aria-pressed', !!p.liked);
+    el.innerHTML = icon('lamp') + (el.closest('.reel') ? num(p.likes) : `${p.liked ? 'نوّرتها' : 'نوّر'} ${num(p.likes)}`);
+  },
+  async comments(el) {
+    const art = el.closest('.post'), box = $('.coms', art), open = box.hidden;
+    el.setAttribute('aria-expanded', open); box.hidden = !open; if (open) await drawComments(art);
+  },
+  async commentMenu(el, id) {
+    const k = await menu([el.dataset.del && ['del', 'حذف التعليق'], el.dataset.mine ? null : ['report', 'بلاغ عن التعليق']]);
+    if (k === 'del') { await call('deleteComment', { id }); await drawComments(el.closest('.post')); }
+    if (k === 'report') await report('comment', id);
+  },
+  async postMenu(_, id) {
+    const p = memo.feed.get(id), mine = p.user === me.id;
+    const k = await menu([(mine || p.spaceOwner === me.id) && ['del', 'حذف المنشور'], !mine && ['report', 'بلاغ عن المنشور'], !mine && ['block', `حظر ${p.name}`]]);
+    if (k === 'del' && await ask('تحذف المنشور؟ مش هينفع ترجّعه.', 'حذف')) { await call('deletePost', { id }); toast('المنشور اتحذف'); if (stack.at(-1).name === 'post') back(); else await reload(); }
+    if (k === 'report') await report('post', id);
+    if (k === 'block') await block(p.user, p.name);
+  },
+  async older(el) {
+    const r = stack.at(-1), before = Number(el.dataset.before);
+    const list = r.name === 'home' ? await call('feed', { before, circle: memo.circle }) : (await call(r.name, { id: r.id ?? me.id, before })).posts;
+    el.outerHTML = list.length ? posts(list, '') : '<p class="empty">وصلت للآخر.</p>';
+  },
+  unpick: (el) => preview(el.closest('form'), null),
+  async friend(el, id) {
+    if (el.dataset.act === 'remove' && el.textContent === 'أصحاب' && !await ask('تلغي الصداقة؟', 'إلغاء الصداقة')) return;
+    await call('befriend', { user: id, act: el.dataset.act }); await refreshMe(); await reload();
+  },
+  async userMenu(_, id) { const k = await menu([['report', 'بلاغ عن الحساب'], ['block', 'حظر']]); if (k === 'report') await report('user', id); if (k === 'block') await block(id, 'الحساب ده'); },
+  async unblock(_, id) { await call('block', { user: id, on: false }); await reload(); },
+  async join(el, id) {
+    const leaving = el.classList.contains('soft'); if (leaving && !await ask('تخرج أو تلغي المتابعة؟', 'أيوه')) return;
+    await call('joinSpace', { id }); await reload();
+  },
+  async approve(el, id) { await call('approve', { space: Number(el.dataset.space), user: id, ok: !!el.dataset.ok }); await reload(); },
+  async deleteSpace(_, id) { if (await menu([['del', 'حذف نهائي بكل المنشورات']]) && await ask('متأكد من الحذف؟ مش هينفع ترجّعه.', 'حذف')) { await call('deleteSpace', { id }); back(); } },
+  newSpace() {
+    const group = memo.tab === 'group';
+    modal(`<form class="col" data-f="space"><h2>${group ? 'جروب جديد' : 'صفحة جديدة'}</h2><label>الاسم<input name="name" maxlength="60" required></label><label>الوصف<textarea name="about" rows="3" maxlength="300"></textarea></label>${group ? '<label class="row"><input type="checkbox" name="private">خاص، والانضمام بموافقتك</label>' : ''}<button class="btn">إنشاء</button></form>`);
+  },
+  newStory() {
+    modal(`<form class="col" data-f="story"><h2>ستوري جديد</h2><p class="mute">بيظهر لأصحابك 24 ساعة.</p><label>اكتب حاجة<textarea name="text" rows="3" maxlength="200"></textarea></label><div class="pick"></div><div class="row">${photoButton()}<span class="grow"></span>${[0, 1, 2].map((n) => `<button type="button" class="swatch bg${n}" data-a="swatch" data-id="${n}" aria-pressed="${n === 0}" aria-label="لون ${num(n + 1)}"></button>`).join('')}</div><button class="btn">انشر الستوري</button></form>`);
+  },
+  swatch(el) { el.parentNode.querySelectorAll('.swatch').forEach((s) => s.setAttribute('aria-pressed', s === el)); },
+  newReel() {
+    modal(`<form class="col" data-f="reel"><h2>لمحة جديدة</h2><label class="btn soft">${icon('reels')}اختار فيديو<input type="file" accept="video/mp4,video/webm,video/quicktime" data-pick></label><div class="pick"></div><label>وصف قصير<textarea name="text" rows="2" maxlength="3000"></textarea></label><label>مين يشوفها<select name="audience">${Object.entries(AUDIENCE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label><button class="btn">انشر</button></form>`);
+  },
+  editProfile() {
+    modal(`<form class="col" data-f="profile"><h2>تعديل الحساب</h2><label>الاسم<input name="name" maxlength="40" required value="${esc(me.name)}"></label><label>نبذة عنك<textarea name="bio" rows="3" maxlength="200">${esc(me.bio)}</textarea></label><div class="pick"></div><div class="row">${photoButton('صورة الحساب')}<span class="mute">غيّر صورة الحساب</span></div><button class="btn">حفظ</button></form>`);
+  },
+  story: (_, id) => openStory(id),
+  sound() { sound = !sound; document.querySelectorAll('.reel video').forEach((v) => { v.muted = !sound; }); toast(sound ? 'الصوت شغال' : 'الصوت مقفول'); },
+  async resolve(el, id) { const remove = !!el.dataset.remove; if (remove && !await ask('متأكد؟', 'أيوه')) return; await call('resolve', { id, remove }); await reload(); },
+  async logout() { await backend.auth('logout'); gate(); },
+  async deleteAccount() { const pw = await ask('كل منشوراتك ورسايلك وجروباتك هتتمسح ومش هترجع.', 'احذف حسابي', { label: 'كلمة السر للتأكيد', type: 'password' }); if (pw) { await backend.auth('deleteAccount', { password: pw }); gate(); toast('الحساب اتحذف'); } },
+  async reset() { if (await ask('ترجّع التجربة لأولها؟ اللي كتبته هيتمسح.', 'ابدأ من الأول')) { await backend.reset(); await enter(); } },
+};
+async function report(kind, ref) { const reason = await ask('بلاغ', 'ابعت البلاغ', { label: 'إيه المشكلة؟ (اختياري)' }); if (reason !== null) { await call('report', { kind, ref, reason }); toast('البلاغ وصل للمشرفين'); } }
+async function block(user, name) { if (await ask(`تحظر ${name}؟ مش هتشوفوا بعض خالص.`, 'حظر')) { await call('block', { user, on: true }); toast('اتحظر'); stack = [stack[0]]; await draw(); } }
+async function drawComments(art) {
+  const id = Number(art.dataset.post), box = $('.coms', art), list = await call('comments', { post: id });
+  box.innerHTML = list.map((c) => `<div class="com"><p class="grow text"><button class="who" data-a="profile" data-id="${c.user}">${esc(c.name)}</button> ${esc(c.text)}</p>${c.canDelete || c.user !== me.id ? `<button class="ico" data-a="commentMenu" data-id="${c.id}" ${c.canDelete ? 'data-del="1"' : ''} ${c.user === me.id ? 'data-mine="1"' : ''} aria-label="خيارات التعليق">${icon('more')}</button>` : ''}</div>`).join('') + `<form class="send" data-f="comment" data-id="${id}"><input name="text" maxlength="1000" autocomplete="off" placeholder="اكتب تعليق" aria-label="تعليق"><button class="btn dark" aria-label="إرسال التعليق">${icon('send')}</button></form>`;
+  $('[data-a=comments]', art).innerHTML = `${icon('chat')}تعليق ${num(list.length)}`;
+}
+
+// ---- forms ----
+const F = {
+  async login(f, v) { await backend.auth('login', v); await enter(); },
+  async signup(f, v) { await backend.auth('signup', v); await enter(); },
+  async password(f, v) { await backend.auth('password', v); f.reset(); toast('كلمة السر اتغيرت'); },
+  async post(f, v) { if (!v.text.trim() && !picks.get(f)) return f.elements.text.focus(); await call('createPost', { text: v.text, audience: v.audience, space: f.dataset.space ? Number(f.dataset.space) : null, media: await uploadPick(f) }); memo.circle = 'all'; toast('اتنشر'); await reload(); },
+  async reel(f, v) { await call('createPost', { ...v, kind: 'reel', media: await uploadPick(f) }); f.closest('dialog').close(); toast('اللمحة اتنشرت'); await draw(); },
+  async story(f, v) { await call('createStory', { text: v.text, media: await uploadPick(f), bg: Number($('.swatch[aria-pressed=true]', f).dataset.id) }); f.closest('dialog').close(); toast('الستوري اتنشر'); await reload(); },
+  async space(f, v) { const { id } = await call('createSpace', { kind: memo.tab, name: v.name, about: v.about, private: !!v.private }); f.closest('dialog').close(); await go('space', { id }); },
+  async profile(f, v) { await call('updateProfile', { name: v.name, bio: v.bio, avatar: await uploadPick(f) }); f.closest('dialog').close(); await refreshMe(); await reload(); },
+  async comment(f, v) { if (!v.text.trim()) return; await call('comment', { post: Number(f.dataset.id), text: v.text }); const art = f.closest('.post'); await drawComments(art); $('.send input', art).focus(); },
+  async message(f, v) { if (!v.text.trim()) return; await call('send', { user: Number(f.dataset.id), text: v.text }); f.reset(); await draw(); $('#msg')?.focus(); },
+};
+
+async function guard(fn, el) {
+  if (el?.dataset.busy) return; if (el) el.dataset.busy = 1;
+  try { await fn(); } catch (e) { if (e.status === 401 && me) gate(); toast(e.message); } finally { if (el) delete el.dataset.busy; }
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-a]'); if (!el || !H[el.dataset.a]) return;
+  const raw = el.dataset.id, id = /^\d+$/.test(raw ?? '') ? Number(raw) : raw;
+  guard(() => H[el.dataset.a](el, id), el);
+});
+document.addEventListener('submit', (e) => {
+  const f = e.target; if (!f.dataset.f) return; e.preventDefault();
+  const b = $('.btn:not([type=button]):not(label)', f); b.disabled = true;
+  guard(() => F[f.dataset.f](f, Object.fromEntries(new FormData(f))), f).finally(() => { b.disabled = false; });
+});
+let searching;
+document.addEventListener('input', (e) => {
+  if (!e.target.matches('[data-search]')) return; clearTimeout(searching);
+  searching = setTimeout(() => guard(async () => { const q = e.target.value, name = stack.at(-1).name; if (name === 'spaces') memo.q = q; const html = await results[name](q); if (e.target.isConnected && e.target.value === q) $('#results').innerHTML = html; }), 250);
+});
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.matches('[data-pick]')) { if (t.files[0]) preview(t.form, t.files[0]); t.value = ''; }
+  if (t.matches('[data-circle]')) guard(async () => { await call('setCircle', { user: Number(t.dataset.circle), circle: t.value }); toast('الدايرة اتحفظت'); });
+  if (t.matches('[data-switch]')) guard(async () => { backend.switchTo(Number(t.value)); await enter(); });
+});
+backend.ready ? backend.ready().then(enter) : enter();
