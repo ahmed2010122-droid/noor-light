@@ -125,6 +125,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       (SELECT COUNT(*) FROM likes l WHERE l.post=p.id) AS likes,
       (SELECT l.kind FROM likes l WHERE l.post=p.id AND l.user=${me}) AS liked,
       (SELECT group_concat(kind) FROM (SELECT l.kind FROM likes l WHERE l.post=p.id GROUP BY l.kind ORDER BY COUNT(*) DESC, l.kind LIMIT 3)) AS kinds,
+      (SELECT x.name FROM likes l JOIN friends f ON f.a=${me} AND f.b=l.user AND f.status='ok' JOIN users x ON x.id=l.user WHERE l.post=p.id AND x.banned=0 LIMIT 1) AS fan,
       (SELECT COUNT(*) FROM comments c WHERE c.post=p.id) AS comments
     FROM posts p JOIN users u ON u.id=p.user LEFT JOIN spaces s ON s.id=p.space
     WHERE ${visible(me)} AND ${where} ORDER BY ${order} LIMIT ${limit}`, ...args));

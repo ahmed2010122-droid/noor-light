@@ -43,12 +43,12 @@ export function createSocialUI({ call, media, esc, num, icon, av, modal, menu, a
 
   // ---- posts ----
   const shots = (p) => p.shots ? `<div class="shots">${p.shots.split(',').map((m) => `<button data-a="zoom" data-id="${esc(m)}" aria-label="افتح الصورة"><img src="${esc(media(m))}" alt="صورة تانية من ${esc(p.name)}" loading="lazy"></button>`).join('')}</div>` : '';
-  const acts = (p) => `<button class="more" data-a="share" data-id="${p.id}" aria-label="ابعته لصاحبك">${icon('send')}</button><button class="more" data-a="save" data-id="${p.id}" aria-pressed="${!!p.saved}" aria-label="حفظ المنشور"><span class="emo" aria-hidden="true">${p.saved ? '🔖' : '📑'}</span></button>`;
+  const acts = (p) => `<button class="more" data-a="share" data-id="${p.id}" aria-label="ابعته لصاحبك">${icon('share')}</button><button class="more" data-a="save" data-id="${p.id}" aria-pressed="${!!p.saved}" aria-label="حفظ المنشور">${icon('mark')}</button>`;
 
   const cell = (g, i) => { const v = g.board[i]; return `<button data-a="play" data-id="${i}" data-game="${g.id}" ${v !== '.' || !g.mine || g.over ? 'disabled' : ''} aria-label="${v === '.' ? 'فاضي' : v}" class="${v === g.me ? 'my' : ''}">${v === '.' ? '' : v === 'X' ? '✕' : '◯'}</button>`; };
   const state = (g) => g.draw ? 'تعادل 🤝' : g.over ? (g.won ? 'كسبت! 🎉' : 'خسرت المرة دي') : g.mine ? 'دورك' : `مستني ${esc(g.user.name)}`;
   const screens = {
-    async saved() { return { title: 'المحفوظات', html: `<div class="list"><p class="mute">محدش بيشوف اللي بتحفظه غيرك.</p><div class="col" id="posts">${posts(await call('saved'), 'لسه محفظتش حاجة. اضغط 📑 تحت أي منشور.')}</div></div>` }; },
+    async saved() { return { title: 'المحفوظات', html: `<div class="list"><p class="mute">محدش بيشوف اللي بتحفظه غيرك.</p><div class="col" id="posts">${posts(await call('saved'), 'لسه محفظتش حاجة. اضغط علامة الحفظ تحت أي منشور.')}</div></div>` }; },
     async games() {
       const r = await call('games');
       return { title: 'ألعاب', html: `<div class="list"><button class="card gamecard" data-a="quiz"><span class="emo" aria-hidden="true">🧠</span><span class="grow"><b class="who">تحدي النهارده</b><br><span class="mute">${r.left ? `باقيلك ${num(r.left)} من 5 أسئلة` : 'خلصت أسئلة النهارده. استنى بكرة'}</span></span></button>
@@ -71,7 +71,7 @@ export function createSocialUI({ call, media, esc, num, icon, av, modal, menu, a
     at: async (_, name) => go('profile', { id: (await call('byName', { name: String(name) })).id }),
     addName(el) { const f = el.closest('form'), t = $('textarea, input[name=text]', f), i = t.selectionStart, a = t.value.slice(0, i).replace(/@[^\s@]*$/, `@${el.dataset.name} `); t.value = a + t.value.slice(i); el.closest('.names').remove(); t.focus(); t.setSelectionRange(a.length, a.length); },
     messageMenu: (el, id) => messageMenu(el, id, false), roomMessageMenu: (el, id) => messageMenu(el, id, true),
-    async save(el, id) { const p = await call('savePost', { id }); memo.feed.set(id, p); el.setAttribute('aria-pressed', !!p.saved); $('.emo', el).textContent = p.saved ? '🔖' : '📑'; toast(p.saved ? 'اتحفظ. هتلاقيه في حسابي، المحفوظات' : 'اتشال من المحفوظات'); },
+    async save(el, id) { const p = await call('savePost', { id }); memo.feed.set(id, p); el.setAttribute('aria-pressed', !!p.saved); toast(p.saved ? 'اتحفظ. هتلاقيه في القائمة، المحفوظات' : 'اتشال من المحفوظات'); },
     async share(_, id) {
       const [list, rooms] = await Promise.all([call('friends'), call('rooms')]); if (!list.length && !rooms.length) return toast('ضيف أصحاب الأول عشان تبعتلهم');
       modal(`<div class="col"><h2>ابعته لمين؟</h2>${[...list.map((u) => ['user', u]), ...rooms.filter((r) => !r.item).map((r) => ['room', r])].map(([k, u]) => `<div class="row">${av(u)}<b class="grow">${esc(u.name)}</b><button class="btn" data-a="sendPost" data-id="${u.id}" data-kind="${k}" data-post="${id}">إرسال</button></div>`).join('')}<p class="mute">اللي مش مسموحله يشوف المنشور مش هيفتح معاه.</p><form method="dialog"><button class="btn soft wide">تم</button></form></div>`);

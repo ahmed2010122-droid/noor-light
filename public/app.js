@@ -32,6 +32,7 @@ const PATHS = {
   back: '<path d="M5 12h14M13 6l6 6-6 6"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.500"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
   photo: '<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M4 17l5-5 4 4 3-3 4 4"/><circle cx="15" cy="9.500" r="1"/>', send: '<path d="M20 4L3 11l7 3 3 7z"/>', plus: '<path d="M12 5v14M5 12h14"/>', smile: '<circle cx="12" cy="12" r="9"/><path d="M8 14.500a4.500 4.500 0 0 0 8 0M9 9.500h.01M15 9.500h.01"/>', poll: '<path d="M5 20v-7M12 20V4M19 20v-10"/>', play: '<path d="M8 5l11 7-11 7z"/>', pause: '<path d="M8 5v14M16 5v14"/>', gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   phone: '<path d="M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/>', video: '<rect x="3" y="6" width="12" height="12" rx="3"/><path d="M15 11l6-4v10l-6-4z"/>', mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>', flip: '<path d="M4 11a8 8 0 0 1 14-5l2 2M20 4v4h-4M20 13a8 8 0 0 1-14 5l-2-2M4 20v-4h4"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>', friends: '<circle cx="9" cy="8" r="4"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6"/>', mark: '<path d="M7 4h10v16l-5-4-5 4z"/>', share: '<path d="M13 5l7 6-7 6v-4c-5 0-8 1-10 5 0-6 4-9 10-9z"/>',
   sound: '<path d="M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6"/>',
 };
 const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`;
@@ -100,25 +101,29 @@ const photoButton = (label = 'صورة', many = false) => `<label class="ico" ti
 
 // ---- pieces ----
 const REACT = { light: ['💡', 'نوّر'], love: ['❤️', 'بحبه'], laugh: ['😂', 'ضحكني'], wow: ['😮', 'واو'], sad: ['😢', 'زعّلني'] };
-const likeLabel = (p) => p.liked && p.liked !== 'light' ? `<span class="emo" aria-hidden="true">${REACT[p.liked][0]}</span>${REACT[p.liked][1]}` : `${icon('lamp')}${p.liked ? 'نوّرتها' : 'نوّر'}`;
-const likeMark = (p) => `${p.liked && p.liked !== 'light' ? `<span class="emo" aria-hidden="true">${REACT[p.liked][0]}</span>` : icon('lamp')}${num(p.likes)}`;
-const likeSum = (p) => p.likes ? `<span class="emo" aria-hidden="true">${(p.kinds ?? 'light').split(',').map((k) => REACT[k]?.[0]).join('')}</span> ${num(p.likes)}` : '';
+const likeMark = (p) => `${p.liked && p.liked !== 'light' ? `<span class="emo" aria-hidden="true">${REACT[p.liked][0]}</span>` : icon('lamp')}${p.likes ? num(p.likes) : ''}`;
+const comMark = (n) => `${icon('chat')}${n ? num(n) : ''}`;
+const likeSum = (p) => p.likes ? `<span class="emo" aria-hidden="true">${(p.kinds ?? 'light').split(',').map((k) => REACT[k]?.[0]).join('')}</span> ${p.fan ? `<b>${esc(p.fan)}</b>${p.likes > 1 ? ` و${num(p.likes - 1)} كمان` : ''}` : p.liked && p.likes === 1 ? 'إنت' : `المتفاعلين: ${num(p.likes)}`}` : '';
+// Posts hidden with the X stay hidden on this phone only.
+const hid = () => { try { return JSON.parse(localStorage.getItem('hid:' + me.id)) ?? []; } catch { return []; } };
+const setHid = (list) => { try { localStorage.setItem('hid:' + me.id, JSON.stringify(list.slice(-300))); } catch { /* storage is off */ } };
 const place = (p) => p.space ? esc(p.spaceName) : esc(AUDIENCE[p.audience]);
 function card(p) {
   return `<article class="card post" data-post="${p.id}"><div class="row">
     <button data-a="profile" data-id="${p.user}" aria-label="حساب ${esc(p.name)}">${av(p, '', p.user)}</button>
     <div class="grow"><button class="who" data-a="${p.spaceKind === 'page' ? 'space' : 'profile'}" data-id="${p.spaceKind === 'page' ? p.space : p.user}">${esc(p.spaceKind === 'page' ? p.spaceName : p.name)}</button>
     <div class="mute">${p.space && p.spaceKind === 'group' ? `<button data-a="space" data-id="${p.space}" style="text-decoration:underline">${place(p)}</button>` : p.space ? 'صفحة' : p.username === 'noor-light' ? 'حساب التطبيق' : place(p)}${more.tag(p)}، ${ago(p.created)}${p.edited ? '، اتعدل' : ''}</div></div>
-    <button class="ico" data-a="postMenu" data-id="${p.id}" aria-label="خيارات المنشور">${icon('more')}</button></div>
+    <button class="ico" data-a="postMenu" data-id="${p.id}" aria-label="خيارات المنشور">${icon('more')}</button>${stack.length === 1 && stack[0].name === 'home' && p.user !== me.id ? `<button class="ico" data-a="hidePost" data-id="${p.id}" aria-label="إخفاء المنشور">${icon('close')}</button>` : ''}</div>
     ${more.asked(p)}${p.text ? `<p class="text">${rich(p.text)}</p>` : ''}${more.poll(p)}
     ${p.media ? (p.kind === 'reel' ? `<video src="${esc(backend.media(p.media))}" controls playsinline preload="metadata"></video>` : `<img src="${esc(backend.media(p.media))}" alt="صورة من ${esc(p.name)}" loading="lazy">`) : ''}${social.shots(p)}
-    <button class="sum" data-a="who" data-id="${p.id}" aria-label="مين تفاعل" ${p.likes ? '' : 'hidden'}>${likeSum(p)}</button>
-    <div class="acts"><button data-a="like" data-id="${p.id}" aria-pressed="${!!p.liked}">${likeLabel(p)}</button><button class="more" data-a="react" data-id="${p.id}" aria-label="تفاعل تاني">${icon('smile')}</button>
-    <button data-a="comments" data-id="${p.id}" aria-expanded="false">${icon('chat')}تعليق ${num(p.comments)}</button>${social.acts(p)}</div><div class="coms" hidden></div></article>`;
+    <div class="acts"><button data-a="like" data-id="${p.id}" aria-pressed="${!!p.liked}" aria-label="نوّر">${likeMark(p)}</button><button data-a="react" data-id="${p.id}" aria-label="تفاعل تاني">${icon('smile')}</button>
+    <button data-a="comments" data-id="${p.id}" aria-expanded="false" aria-label="التعليقات">${comMark(p.comments)}</button>${social.acts(p)}</div>
+    <button class="sum" data-a="who" data-id="${p.id}" ${p.likes ? '' : 'hidden'}>${likeSum(p)}</button><div class="coms" hidden></div></article>`;
 }
+const older = (list) => list.length >= 15 ? `<button class="btn soft" data-a="older" data-before="${list.at(-1).id}">منشورات أقدم</button>` : '';
 function posts(list, empty, more = true) {
   list.forEach((p) => memo.feed.set(p.id, p));
-  return list.length ? list.map(card).join('') + (more && list.length >= 15 ? `<button class="btn soft" data-a="older" data-before="${list.at(-1).id}">منشورات أقدم</button>` : '') : `<p class="empty">${empty}</p>`;
+  return list.length ? list.map(card).join('') + (more ? older(list) : '') : `<p class="empty">${empty}</p>`;
 }
 const composer = (space) => `<form class="card composer" data-f="post" ${space ? `data-space="${space}"` : ''}>
   <textarea name="text" rows="2" maxlength="3000" aria-label="منشور جديد" placeholder="بتفكر في إيه؟"></textarea><div class="pick"></div>
@@ -136,11 +141,19 @@ const searchBox = (value, placeholder) => `<input type="search" data-search valu
 const screens = {
   async home() {
     const [feed, st, now] = await Promise.all([call('feed', { circle: memo.circle }), call('stories'), backend.demo || memo.circle !== 'all' ? null : call('today')]);
-    const mine = st.find((s) => s.user === me.id);
-    return { root: true, brand: true, html: `<div class="stories"><button class="add" data-a="newStory">${`<span class="av">${icon('plus')}</span>`}<span>ستوري جديد</span></button>
-      ${st.map((s) => `<button class="${s.items.every((x) => x.seen) || s === mine ? 'seen' : ''}" data-a="story" data-id="${s.user}">${av(s, '', s.user)}<span>${s === mine ? 'قصتك' : esc(s.name)}</span></button>`).join('')}</div>
-      <div class="list"><div class="tabs" role="group" aria-label="الدواير">${Object.entries({ all: 'الكل', ...CIRCLES }).map(([k, v]) => `<button data-a="circle" data-id="${k}" aria-pressed="${memo.circle === k}">${v}</button>`).join('')}</div>
-      ${/; wv\)/.test(navigator.userAgent) && !window.NoorPhone ? '<p class="card"><b>فيه نسخة جديدة بالإشعارات</b><br><span class="mute">افتح <bdi dir="ltr">noor-light-1.onrender.com/app</bdi> من Chrome، ونزّلها فوق النسخة دي. حسابك مش هيتمسح.</span></p>' : ''}${me.mail === 'add' ? '<button class="card" data-a="settings" style="text-align:start"><b>أكّد إيميلك</b><br><span class="mute">من غيره مش هتقدر ترجّع حسابك لو نسيت كلمة السر. اضغط هنا، دقيقة واحدة.</span></button>' : ''}${now ? more.notice(now.notice) + more.doors + more.today(now) : ''}${composer()}${now ? more.extras(now) : ''}<div class="col" id="posts">${posts(feed, memo.circle === 'all' ? 'لسه مفيش منشورات. اكتب أول منشور، أو دوّر على أصحابك من علامة البحث.' : 'مفيش منشورات في الدايرة دي. افتح حساب أي صاحب ليك وحطه في الدايرة.')}</div></div>` };
+    const mine = st.find((s) => s.user === me.id), off = hid(), list = feed.filter((p) => !off.includes(p.id)), part = (a, b) => list.length > a ? posts(list.slice(a, b), '', false) : '';
+    const tale = (s) => { const x = s.items.find((k) => !k.seen) ?? s.items[0]; return `<button class="tale-card ${x.media ? '' : 'bg' + Number(x.bg)} ${s.items.every((k) => k.seen) || s === mine ? 'seen' : ''}" data-a="story" data-id="${s.user}">${x.media ? `<img src="${esc(backend.media(x.media))}" alt="">` : `<span class="words">${esc(x.text)}</span>`}${av(s, '', s.user)}<b>${s === mine ? 'قصتك' : esc(s.name)}</b></button>`; };
+    return { root: true, brand: true, html: `<div class="feed"><div class="card ask"><button data-a="nav" data-id="profile" aria-label="حسابي">${av(me)}</button><button class="pill grow" data-a="compose">بتفكر في إيه؟</button><button class="ico" data-a="compose" data-photo="1" aria-label="منشور بصورة">${icon('photo')}</button></div>
+      <div class="card tales" tabindex="0" aria-label="القصص"><button class="tale-card add" data-a="newStory">${me.avatar ? `<img src="${esc(backend.media(me.avatar))}" alt="">` : av(me, 'big')}<i aria-hidden="true">${icon('plus')}</i><b>ضيف قصة</b></button>${st.map(tale).join('')}${now ? more.dailyCards() : ''}</div>
+      <div class="card slim"><div class="tabs" role="group" aria-label="الدواير">${Object.entries({ all: 'الكل', ...CIRCLES }).map(([k, v]) => `<button data-a="circle" data-id="${k}" aria-pressed="${memo.circle === k}">${v}</button>`).join('')}</div></div>
+      ${/; wv\)/.test(navigator.userAgent) && !window.NoorPhone ? '<p class="card"><b>فيه نسخة جديدة بالإشعارات</b><br><span class="mute">افتح <bdi dir="ltr">noor-light-1.onrender.com/app</bdi> من Chrome، ونزّلها فوق النسخة دي. حسابك مش هيتمسح.</span></p>' : ''}${me.mail === 'add' ? '<button class="card" data-a="settings" style="text-align:start"><b>أكّد إيميلك</b><br><span class="mute">من غيره مش هتقدر ترجّع حسابك لو نسيت كلمة السر. اضغط هنا، دقيقة واحدة.</span></button>' : ''}${now ? more.notice(now.notice) : ''}
+      <div class="feed" id="posts">${feed.length ? '' : `<p class="empty">${memo.circle === 'all' ? 'لسه مفيش منشورات. اكتب أول منشور، أو دوّر على أصحابك من علامة البحث.' : 'مفيش منشورات في الدايرة دي. افتح حساب أي صاحب ليك وحطه في الدايرة.'}</p>`}${part(0, 1)}${now ? `<div class="card">${more.doors}</div>` : ''}${part(1, 3)}${now ? more.today(now) : ''}${part(3, 5)}${now ? more.extras(now) : ''}${part(5)}${older(feed)}</div></div>` };
+  },
+  // Everything that is not one of the icons at the top.
+  async menu() {
+    const line = (a, i, l) => `<button class="card row" data-a="${a}" style="text-align:start"><span class="ico">${icon(i)}</span><b class="grow">${l}</b></button>`;
+    return { title: 'القائمة', html: `<div class="list"><button class="card row" data-a="profile" data-id="${me.id}" style="text-align:start">${av(me)}<span class="grow"><b class="who">${esc(me.name)}</b><br><span class="mute">افتح حسابي</span></span></button>
+      ${backend.demo ? '' : `<div class="doorgrid">${more.doorsList}</div>`}${line('spaces', 'groups', 'الجروبات والصفحات')}${line('browse', 'browse', 'تصفح منشورات وناس')}${backend.demo ? '' : line('saved', 'mark', 'المحفوظات') + line('invite', 'share', 'ادعي أصحابك')}${line('settings', 'gear', 'الإعدادات')}${backend.demo ? '' : '<button class="btn soft" data-a="logout">تسجيل الخروج</button>'}</div>` };
   },
   async browse() {
     return { root: true, title: 'تصفح', html: `<div class="list">${backend.demo ? '' : more.shortcuts}${searchBox(memo.find, 'دوّر على ناس وجروبات ومنشورات')}<div class="col" id="results">${await results.browse(memo.find)}</div></div>` };
@@ -301,12 +314,11 @@ async function recordVoice(to) {
 }
 
 // ---- drawing ----
-const NAV = [['home', 'home', 'الرئيسية'], ['browse', 'browse', 'تصفح'], ['reels', 'reels', 'لمحات'], ['spaces', 'groups', 'جروبات'], ['chats', 'chat', 'محادثات'], ['profile', 'user', 'حسابي']];
+const NAV = [['home', 'home', 'الرئيسية'], ['reels', 'reels', 'لمحات'], ['friends', 'friends', 'أصحابي'], ['chats', 'chat', 'المحادثات'], ['notes', 'bell', 'الإشعارات'], ['menu', 'menu', 'القائمة']];
 const badge = (n) => n ? `<span class="dot">${num(Math.min(n, 99))}</span>` : '';
 function drawNav() {
   const cur = stack[0].name, el = $('#nav'); if (!el) return;
-  el.innerHTML = NAV.map(([k, i, l]) => `<button data-a="nav" data-id="${k}" ${cur === k ? 'aria-current="page"' : ''}>${icon(i)}${l}${k === 'chats' ? badge(me.chats) : ''}</button>`).join('');
-  const b = $('#bell'); if (b) b.innerHTML = icon('bell') + badge(me.notes);
+  el.innerHTML = NAV.map(([k, i, l]) => `<button data-a="nav" data-id="${k}" aria-label="${l}${{ chats: me.chats, notes: me.notes }[k] ? '، فيه جديد' : ''}" title="${l}" ${cur === k ? 'aria-current="page"' : ''}>${icon(i)}${badge({ chats: me.chats, notes: me.notes }[k])}</button>`).join('');
 }
 async function draw({ keep = false, scroll, end = false } = {}) {
   if (!keep) memo.re = null; const route = stack.at(-1), t = ++ticket;
@@ -316,13 +328,13 @@ async function draw({ keep = false, scroll, end = false } = {}) {
     if (t !== ticket) return;
     v = { title: 'نور لايت', root: stack.length === 1, html: `<div class="empty"><p>${esc(e.message)}</p><br><button class="btn" data-a="retry">جرّب تاني</button></div>` };
   }
-  if (t !== ticket) return;
+  if (t !== ticket) return; v.root = stack.length === 1;
   const main = $('#main'), y = keep && main ? main.scrollTop : scroll ?? 0, typed = keep ? $('#msg')?.value : '', focused = document.activeElement?.id === 'msg';
   const atEnd = main && main.scrollHeight - main.scrollTop - main.clientHeight < 80;
   app.innerHTML = `${demoBar()}<header id="top">${v.root ? '' : `<button class="ico" data-a="back" aria-label="رجوع">${icon('back')}</button>`}${v.brand ? LOGO : v.left ?? ''}
     <h1 ${v.titleTo ? `data-a="profile" data-id="${v.titleTo}"` : ''}>${v.brand ? 'نور لايت' : esc(v.title)}${v.state != null ? `<small data-state="${v.state}">${v.here ? 'متصل دلوقتي' : ''}</small>` : ''}</h1>
-    ${v.brand ? `<button class="ico" data-a="search" aria-label="بحث">${icon('search')}</button><button class="ico" id="bell" data-a="notes" aria-label="الإشعارات"></button>` : v.right ?? ''}</header>
-    <main id="main">${v.html}</main>${v.bar ? `<div class="bar">${v.bar}</div>` : ''}${v.bar || !v.root ? '' : '<nav id="nav" aria-label="التنقل الرئيسي"></nav>'}`;
+    ${v.brand ? `<button class="ico" data-a="search" aria-label="بحث">${icon('search')}</button><button class="ico" data-a="browse" aria-label="تصفح">${icon('browse')}</button>` : v.right ?? ''}</header>${v.bar || !v.root ? '' : '<nav id="nav" aria-label="التنقل الرئيسي"></nav>'}
+    <main id="main">${v.html}</main>${v.bar ? `<div class="bar">${v.bar}</div>` : ''}`;
   drawNav();
   const m = $('#main'); m.scrollTop = v.bottom && (!keep || atEnd || end) ? m.scrollHeight : y;
   if (typed) $('#msg').value = typed; if (focused) $('#msg')?.focus();
@@ -400,7 +412,7 @@ async function enter() {
 // ---- reels ----
 let sound = false;
 const reel = (p) => `<section class="reel" data-reel="${p.id}"><video src="${esc(backend.media(p.media))}" muted playsinline preload="metadata" data-a="sound" aria-label="فيديو من ${esc(p.name)}"></video>
-        <div class="side"><button data-a="like" data-id="${p.id}" aria-pressed="${!!p.liked}" aria-label="نوّر">${likeMark(p)}</button><button data-a="react" data-id="${p.id}" aria-label="تفاعل تاني">${icon('smile')}</button><button data-a="post" data-id="${p.id}" aria-label="التعليقات">${icon('chat')}${num(p.comments)}</button><button data-a="sound" aria-label="الصوت">${icon('sound')}</button></div>
+        <div class="side"><button data-a="like" data-id="${p.id}" aria-pressed="${!!p.liked}" aria-label="نوّر">${likeMark(p)}</button><button data-a="react" data-id="${p.id}" aria-label="تفاعل تاني">${icon('smile')}</button><button data-a="post" data-id="${p.id}" aria-label="التعليقات">${comMark(p.comments)}</button><button data-a="sound" aria-label="الصوت">${icon('sound')}</button></div>
         <div class="info"><div class="row"><button class="who grow" data-a="profile" data-id="${p.user}">${esc(p.name)}</button><button class="ico" data-a="postMenu" data-id="${p.id}" aria-label="خيارات">${icon('more')}</button></div>${p.text ? `<p class="text">${esc(p.text)}</p>` : ''}</div></section>`;
 // One video fills the screen. When it ends the next one starts, older ones load near the end, and after the last it goes back to the first.
 function playReels() {
@@ -457,7 +469,7 @@ const H = {
   sort(_, id) { memo.sort = id; return reload(); },
   async like(el, id, kind) {
     const p = await call('like', { id, kind }), box = el.closest('.reel, .post'), b = $('[data-a=like]', box), sum = $('.sum', box); memo.feed.set(id, p);
-    b.setAttribute('aria-pressed', !!p.liked); b.innerHTML = sum ? likeLabel(p) : likeMark(p);
+    b.setAttribute('aria-pressed', !!p.liked); b.innerHTML = likeMark(p);
     if (sum) { sum.hidden = !p.likes; sum.innerHTML = likeSum(p); }
   },
   async react(el, id) {
@@ -495,7 +507,7 @@ const H = {
   async older(el) {
     const r = stack.at(-1), before = Number(el.dataset.before);
     const list = r.name === 'saved' ? await call('saved', { before }) : r.name === 'news' ? await call('topic', { topic: memo.topic, before }) : r.name === 'browse' ? await call('browse', { before, q: memo.find, sort: 'new' }) : r.name === 'home' ? await call('feed', { before, circle: memo.circle }) : (await call(r.name, { id: r.id ?? me.id, before })).posts;
-    el.outerHTML = list.length ? posts(list, '') : '<p class="empty">وصلت للآخر.</p>';
+    const off = r.name === 'home' ? hid() : []; el.outerHTML = list.length ? posts(list.filter((p) => !off.includes(p.id)), '', false).replace(/^<p class="empty"><\/p>$/, '') + older(list) : '<p class="empty">وصلت للآخر.</p>';
   },
   unpick: (el) => preview(el.closest('form'), null),
   async friend(el, id) {
@@ -517,6 +529,16 @@ const H = {
   newStory() {
     modal(`<form class="col" data-f="story"><h2>ستوري جديد</h2><p class="mute">بيظهر لأصحابك 24 ساعة.</p><label>اكتب حاجة<textarea name="text" rows="3" maxlength="200"></textarea></label><div class="pick"></div><div class="row">${photoButton()}<span class="grow"></span>${[0, 1, 2].map((n) => `<button type="button" class="swatch bg${n}" data-a="swatch" data-id="${n}" aria-pressed="${n === 0}" aria-label="لون ${num(n + 1)}"></button>`).join('')}</div><button class="btn">انشر الستوري</button></form>`);
   },
+  compose(el) {
+    const d = modal(`<div class="row"><h2 class="grow">منشور جديد</h2><button class="ico" data-x aria-label="إغلاق">${icon('close')}</button></div>${composer()}`);
+    d.addEventListener('click', (e) => { if (e.target.closest('[data-x],[data-a=newPoll]')) d.close(); });
+    if (el.dataset.photo) $('[data-pick]', d).click(); else $('textarea', d).focus();
+  },
+  spaces: () => go('spaces'), browse: () => go('browse'),
+  hidePost(el, id) {
+    setHid([...hid(), id]); const box = document.createElement('div'); box.className = 'card row'; box.innerHTML = `<span class="grow">المنشور اختفى من عندك.</span><button class="btn soft" data-a="unhidePost" data-id="${id}">رجّعه</button>`; el.closest('.post').replaceWith(box);
+  },
+  unhidePost(el, id) { setHid(hid().filter((x) => x !== id)); el.parentNode.outerHTML = card(memo.feed.get(id)); },
   swatch(el) { el.parentNode.querySelectorAll('.swatch').forEach((s) => s.setAttribute('aria-pressed', s === el)); },
   newReel() {
     modal(`<form class="col" data-f="reel"><h2>لمحة جديدة</h2><label class="btn soft">${icon('reels')}اختار فيديو<input type="file" accept="video/mp4,video/webm,video/quicktime" data-pick></label><div class="pick"></div><label>وصف قصير<textarea name="text" rows="2" maxlength="3000"></textarea></label><label>مين يشوفها<select name="audience">${Object.entries(AUDIENCE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label><button class="btn">انشر</button></form>`);
@@ -563,7 +585,7 @@ async function drawComments(art) {
   const ids = new Set(list.map((c) => c.id)), roots = list.filter((c) => !ids.has(c.parent));
   const line = (c) => `<div class="com ${ids.has(c.parent) ? 'sub' : ''}"><p class="grow text"><button class="who" data-a="profile" data-id="${c.user}">${esc(c.name)}</button> ${esc(c.text)}<br><button class="reply" data-a="reply" data-id="${c.id}" data-name="${esc(c.name)}">رد</button></p>${c.canDelete || c.user !== me.id ? `<button class="ico" data-a="commentMenu" data-id="${c.id}" ${c.canDelete ? 'data-del="1"' : ''} ${c.user === me.id ? 'data-mine="1"' : ''} aria-label="خيارات التعليق">${icon('more')}</button>` : ''}</div>`;
   box.innerHTML = roots.map((c) => line(c) + list.filter((r) => r.parent === c.id).map(line).join('')).join('') + `<div class="replying row" hidden><span class="mute grow"></span><button class="ico" data-a="noReply" aria-label="إلغاء الرد">${icon('close')}</button></div><form class="send" data-f="comment" data-id="${id}"><input name="text" maxlength="1000" autocomplete="off" placeholder="اكتب تعليق" aria-label="تعليق"><button class="btn dark" aria-label="إرسال التعليق">${icon('send')}</button></form>`;
-  $('[data-a=comments]', art).innerHTML = `${icon('chat')}تعليق ${num(list.length)}`;
+  $('[data-a=comments]', art).innerHTML = comMark(list.length);
 }
 
 // ---- forms ----
@@ -582,7 +604,7 @@ const F = {
   async forgot(f, v) { await backend.auth('forgot', v); gate('reset', v.login); },
   async reset(f, v) { await backend.auth('reset', { ...v, login: f.dataset.login }); await enter(); toast('كلمة السر اتغيرت'); },
   async password(f, v) { await backend.auth('password', v); phoneReady(); f.reset(); toast('كلمة السر اتغيرت'); },
-  async post(f, v) { if (!v.text.trim() && !picks.get(f)) return f.elements.text.focus(); await call('createPost', { text: v.text, audience: v.audience, space: f.dataset.space ? Number(f.dataset.space) : null, media: await uploadPick(f), shots: await uploadShots(f) }); memo.circle = 'all'; toast('اتنشر'); await reload(); },
+  async post(f, v) { if (!v.text.trim() && !picks.get(f)) return f.elements.text.focus(); await call('createPost', { text: v.text, audience: v.audience, space: f.dataset.space ? Number(f.dataset.space) : null, media: await uploadPick(f), shots: await uploadShots(f) }); memo.circle = 'all'; f.closest('dialog')?.close(); toast('اتنشر'); await reload(); },
   async reel(f, v) { await call('createPost', { ...v, kind: 'reel', media: await uploadPick(f) }); f.closest('dialog').close(); toast('اللمحة اتنشرت'); await draw(); },
   async story(f, v) { await call('createStory', { text: v.text, media: await uploadPick(f), bg: Number($('.swatch[aria-pressed=true]', f).dataset.id) }); f.closest('dialog').close(); toast('الستوري اتنشر'); await reload(); },
   async space(f, v) { const { id } = await call('createSpace', { kind: memo.tab, name: v.name, about: v.about, private: !!v.private }); f.closest('dialog').close(); await go('space', { id }); },
