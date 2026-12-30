@@ -21,7 +21,7 @@ CREATE INDEX IF NOT EXISTS items_user ON items(user);
 export const QUESTIONS = ['أحلى أكلة من إيد أمك؟', 'أول حاجة بتعملها لما تصحى؟', 'مكان نفسك تسافرله؟', 'أغنية بتسمعها كتير الأيام دي؟', 'أحسن نصيحة سمعتها في حياتك؟', 'فيلم تقدر تتفرج عليه مية مرة؟', 'لو معاك أسبوع إجازة هتعمل إيه؟', 'موهبة محدش يعرفها عنك؟', 'شاي ولا قهوة، وبتشربها إزاي؟', 'أكتر حاجة بتضحكك؟', 'مين أكتر حد أثّر فيك؟', 'أول شغلانة اشتغلتها كانت إيه؟', 'حاجة اتعلمتها السنة دي؟', 'أكلة مش بتحبها والكل بيحبها؟', 'لو هترجع لسن معين، هترجع لكام سنة؟', 'أحلى ذكرى من المدرسة؟', 'كتاب أو فيديو غيّر تفكيرك؟', 'بتحب الصبح ولا الليل، وليه؟', 'هواية نفسك تبدأها؟', 'أحسن هدية جاتلك؟', 'كلمة بتقولها كتير من غير ما تاخد بالك؟', 'لو فتحت مشروع هيبقى إيه؟', 'أكتر مكان بترتاح فيه؟', 'لعبة كنت بتلعبها وإنت صغير؟', 'إيه اللي بيخلّي يومك حلو؟', 'أحلى فطار بالنسبالك؟', 'حاجة صغيرة حصلت النهارده وفرّحتك؟', 'لو قابلت نفسك من 10 سنين هتقوله إيه؟', 'بتشجع مين، ومن إمتى؟', 'أكلة بتعرف تطبخها كويس؟', 'عادة نفسك تبطلها؟', 'عادة نفسك تبدأها؟', 'أغرب حاجة أكلتها؟', 'لو معاك قوة خارقة، تختار إيه؟', 'مسلسل بتنصح بيه؟', 'صاحبك بيوصفك بكلمة، هتبقى إيه؟', 'أحسن قرار أخدته؟', 'بحر ولا جبل؟', 'أول موبايل كان معاك كان إيه؟', 'حاجة بتوفّر عشانها؟', 'إيه أكتر حاجة وحشتك؟', 'لو هتتكلم لغة جديدة من بكرة، تختار إيه؟', 'أحلى مدينة زرتها؟', 'بتعمل إيه لما تكون زهقان؟', 'أجمل حاجة في شغلك أو دراستك؟', 'حلم اتحقق؟', 'أكتر تطبيق بتفتحه في اليوم؟', 'مشروبك المفضل في الصيف؟', 'مين عايز تشكره النهارده؟', 'أحلى حاجة في الشتا؟', 'موقف محرج بتضحك عليه دلوقتي؟', 'لو كسبت مليون، أول حاجة تعملها؟', 'أكتر حاجة بتتقنها؟', 'أكلة شارع مفيش زيها؟', 'بتحب البيت هادي ولا مليان ناس؟', 'أكتر صورة بتحبها في موبايلك فيها إيه؟', 'إيه اللي بتدور عليه في الصاحب؟', 'رياضة بتحبها أو نفسك تلعبها؟', 'خطتك للشهر ده إيه؟', 'لو تقدر تاكل أكلة واحدة طول العمر؟'];
 
 const HOUR = 3600000, DAY = 24 * HOUR;
-export function createMore({ db, tx, U, user, other, blocked, areFriends, note, push, emit, claim, drop, posts, post, text, int, cursor, oneOf, like, fail, gone, now, dayOf }) {
+export function createMore({ db, tx, U, user, other, blocked, areFriends, note, push, emit, claim, drop, posts, post, text, int, cursor, oneOf, like, fail, gone, now, dayOf, dress, extras }) {
   const noBlock = (col, me) => `NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.a=${col} AND k.b=${me}) OR (k.a=${me} AND k.b=${col}))`;
 
   // ---- group chats ----
@@ -72,9 +72,9 @@ export function createMore({ db, tx, U, user, other, blocked, areFriends, note, 
       FROM room_members m JOIN rooms r ON r.id=m.room LEFT JOIN room_messages x ON x.id=(SELECT MAX(x.id) FROM room_messages x WHERE x.room=r.id AND ${roomSql(me)}) LEFT JOIN users w ON w.id=x.user
       WHERE m.user=${me} ORDER BY created DESC`),
     room(me, a) {
-      const r = room(me, a.id), messages = db.all(`SELECT x.id, x.user, x.user=${me} AS mine, x.text, x.media, x.type, x.secs, x.created, u.name, u.avatar FROM room_messages x JOIN users u ON u.id=x.user WHERE x.room=? AND ${roomSql(me)} ORDER BY x.id DESC LIMIT 60`, r.id).reverse();
+      const r = room(me, a.id), messages = db.all(`SELECT x.id, x.user, x.user=${me} AS mine, x.re, x.post, x.text, x.media, x.type, x.secs, x.created, u.name, u.avatar FROM room_messages x JOIN users u ON u.id=x.user WHERE x.room=? AND ${roomSql(me)} ORDER BY x.id DESC LIMIT 60`, r.id).reverse();
       if (messages.length) db.run('UPDATE room_members SET seen=max(seen,?) WHERE room=? AND user=?', messages.at(-1).id, r.id, me);
-      return { id: r.id, name: r.name, item: r.item, mine: r.owner === me, people: people(r.id), messages, party: inside(r.id) ? { people: partyList(inside(r.id), 0).map((u) => u.name), full: inside(r.id).people.size >= PARTY } : null };
+      return { id: r.id, name: r.name, item: r.item, mine: r.owner === me, people: people(r.id), messages: dress(me, messages, true), party: inside(r.id) ? { people: partyList(inside(r.id), 0).map((u) => u.name), full: inside(r.id).people.size >= PARTY } : null };
     },
     createRoom(me, a) {
       const name = text(a.name, 60, 'اسم الجروب');
@@ -93,13 +93,14 @@ export function createMore({ db, tx, U, user, other, blocked, areFriends, note, 
       tx(() => leave(r, who));
     },
     roomSend(me, a) {
-      const r = room(me, a.room), type = oneOf(a.type ?? '', ['', 'image', 'voice']); if (type && !a.media) fail(400, 'الملف مش مناسب، ارفعه تاني');
+      const r = room(me, a.room), type = oneOf(a.type ?? '', ['', 'image', 'voice', 'post']); if (type && type !== 'post' && !a.media) fail(400, 'الملف مش مناسب، ارفعه تاني');
       if (r.item && people(r.id).some((p) => p.id !== me && blocked(me, p.id))) fail(403, 'مينفعش تبعت هنا');
       const body = text(a.text, 2000, 'الرسالة', !type), secs = type === 'voice' ? Math.min(int(a.secs), 600) : 0;
+      const x = extras(me, a, `room=${r.id}`, true);
       tx(() => {
-        const media = type ? claim(me, a.media, type === 'image' ? 'image' : 'video') : null;
+        const media = type && type !== 'post' ? claim(me, a.media, type === 'image' ? 'image' : 'video') : null;
         if (type === 'voice') db.run("UPDATE media SET mime=replace(mime,'video/','audio/') WHERE id=?", media);
-        const { id } = db.get('INSERT INTO room_messages(room,user,text,media,type,secs,created) VALUES(?,?,?,?,?,?,?) RETURNING id', r.id, me, body, media, type, secs, now());
+        const { id } = db.get('INSERT INTO room_messages(room,user,text,media,type,secs,re,post,created) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id', r.id, me, body, media, type, secs, x.re, x.post, now());
         db.run('UPDATE room_members SET seen=? WHERE room=? AND user=?', id, r.id, me);
       });
       const name = `${user(me).name} في ${r.name}`;
@@ -207,6 +208,7 @@ export function createMore({ db, tx, U, user, other, blocked, areFriends, note, 
     remove(kind, ref) { if (kind === 'item') removeItem(ref); else if (kind === 'event') db.run('DELETE FROM events WHERE id=?', ref); else { const m = db.get('SELECT * FROM room_messages WHERE id=?', ref); if (m) { db.run('DELETE FROM room_messages WHERE id=?', ref); drop(m.media); tell(m.room); } } },
     closed(kind, ref) { if (kind === 'room' && db.get('SELECT 1 x FROM room_messages WHERE id=? AND gone=1', ref)) this.remove(kind, ref); },
     // Before an account goes, its groups pass to someone else and their other files stay.
+    room, people,
     leaving(id) { for (const r of db.all('SELECT r.* FROM rooms r JOIN room_members m ON m.room=r.id WHERE m.user=?', id)) leave(r, id); },
     upkeep() {
       const t = now(), year = new Date(t).getUTCFullYear(), hour = new Date(t + 3 * HOUR).getUTCHours();

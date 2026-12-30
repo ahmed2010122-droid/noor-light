@@ -3,6 +3,7 @@
 // The server uses it with a SQLite file. The browser demo uses the same file with an in-memory SQLite.
 
 import { MORE, createMore } from './more.js';
+import { SOCIAL, COLUMNS, INDEXES, createSocial } from './social.js';
 import { HOST, runHost } from './daily.js';
 
 export const SCHEMA = `
@@ -41,12 +42,13 @@ CREATE INDEX IF NOT EXISTS messages_ba ON messages(b,a);
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, actor INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, ref INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS notes_user ON notes(user);
 CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, ref INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
-` + MORE;
+` + MORE + SOCIAL;
 
 // Columns added after the first release. Runs at every start and only adds what is missing.
 export function migrate(db) {
-  for (const [table, column, type] of [['messages', 'media', 'TEXT'], ['messages', 'type', "TEXT NOT NULL DEFAULT ''"], ['messages', 'secs', 'INTEGER NOT NULL DEFAULT 0'], ['messages', 'gone', 'INTEGER NOT NULL DEFAULT 0'], ['likes', 'kind', "TEXT NOT NULL DEFAULT 'light'"], ['posts', 'poll', 'INTEGER NOT NULL DEFAULT 0'], ['posts', 'question', 'INTEGER'], ['posts', 'topic', "TEXT NOT NULL DEFAULT ''"], ['users', 'birth', "TEXT NOT NULL DEFAULT ''"], ['comments', 'parent', 'INTEGER REFERENCES comments(id) ON DELETE CASCADE']])
+  for (const [table, column, type] of [['messages', 'media', 'TEXT'], ['messages', 'type', "TEXT NOT NULL DEFAULT ''"], ['messages', 'secs', 'INTEGER NOT NULL DEFAULT 0'], ['messages', 'gone', 'INTEGER NOT NULL DEFAULT 0'], ['likes', 'kind', "TEXT NOT NULL DEFAULT 'light'"], ['posts', 'poll', 'INTEGER NOT NULL DEFAULT 0'], ['posts', 'question', 'INTEGER'], ['posts', 'topic', "TEXT NOT NULL DEFAULT ''"], ['users', 'birth', "TEXT NOT NULL DEFAULT ''"], ['comments', 'parent', 'INTEGER REFERENCES comments(id) ON DELETE CASCADE'], ...COLUMNS])
     if (!db.get('SELECT 1 x FROM pragma_table_info(?) WHERE name=?', table, column)) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  INDEXES.forEach((sql) => db.run(sql));
   db.run('CREATE INDEX IF NOT EXISTS messages_media ON messages(media) WHERE media IS NOT NULL');
   db.run("CREATE INDEX IF NOT EXISTS posts_topic ON posts(topic) WHERE topic<>''");
   db.run('CREATE INDEX IF NOT EXISTS posts_question ON posts(question) WHERE question IS NOT NULL');
@@ -118,7 +120,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     AND (p.user=${me}
       OR (p.space IS NOT NULL AND (s.private=0 OR EXISTS(SELECT 1 FROM members m WHERE m.space=p.space AND m.user=${me} AND m.status='ok')))
       OR (p.space IS NULL AND (p.audience='public' OR EXISTS(SELECT 1 FROM friends f WHERE f.a=p.user AND f.b=${me} AND f.status='ok' AND (p.audience='friends' OR f.circle=p.audience))))))`;
-  const posts = (me, where, args = [], limit = PAGE, order = 'p.id DESC') => more.withPolls(me, db.all(`SELECT p.id, p.user, p.space, p.kind, p.text, p.media, p.poll, p.question, p.topic, p.audience, p.created,
+  const posts = (me, where, args = [], limit = PAGE, order = 'p.id DESC') => more.withPolls(me, db.all(`SELECT p.id, p.user, p.space, p.kind, p.text, p.media, p.poll, p.question, p.topic, p.audience, p.created, ${social.columns(me)},
       u.name, u.username, u.avatar, s.name AS spaceName, s.kind AS spaceKind, s.owner AS spaceOwner,
       (SELECT COUNT(*) FROM likes l WHERE l.post=p.id) AS likes,
       (SELECT l.kind FROM likes l WHERE l.post=p.id AND l.user=${me}) AS liked,
@@ -136,15 +138,16 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     return s;
   };
 
-  const removePost = (id) => { const p = db.get('SELECT media FROM posts WHERE id=?', id); if (p) { db.run('DELETE FROM posts WHERE id=?', id); drop(p.media); } };
+  const removePost = (id) => { const p = db.get('SELECT media FROM posts WHERE id=?', id); if (p) { const shots = social.shotsOf(id); db.run('DELETE FROM posts WHERE id=?', id); [p.media, ...shots].forEach(drop); } };
   const storyRule = (me) => `s.created>${now() - DAY} AND u.banned=0 AND (s.user=${me} OR EXISTS(SELECT 1 FROM friends f WHERE f.a=s.user AND f.b=${me} AND f.status='ok'))`;
 
-  const more = createMore({ db, tx, U, user, other, blocked, areFriends, note, push, emit, claim, drop, posts, post, text, int, cursor, oneOf, like, fail, gone, now, dayOf });
+  const more = createMore({ db, tx, U, user, other, blocked, areFriends, note, push, emit, claim, drop, posts, post, text, int, cursor, oneOf, like, fail, gone, now, dayOf, dress: (...a) => social.dress(...a), extras: (...a) => social.extras(...a) });
+  const social = createSocial({ db, tx, U, user, other, blocked, areFriends, note, push, emit, claim, posts, post, text, int, oneOf, fail, gone, now, dayOf, room: more.room, people: more.people });
   const actions = {
-    ...more.actions,
+    ...more.actions, ...social.actions,
     me(me) {
       const u = user(me);
-      return { ...u, birth: db.get('SELECT birth FROM users WHERE id=?', me).birth,
+      return { ...u, quiet: db.get('SELECT quiet FROM users WHERE id=?', me).quiet, birth: db.get('SELECT birth FROM users WHERE id=?', me).birth,
         chats: db.get('SELECT COUNT(DISTINCT a) n FROM messages WHERE b=? AND seen=0 AND gone=0', me).n + more.unreadRooms(me),
         notes: db.get('SELECT COUNT(*) n FROM notes WHERE user=? AND seen=0', me).n };
     },
@@ -184,6 +187,8 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       return tx(() => {
         const media = claim(me, a.media, kind === 'reel' ? 'video' : 'image');
         const { id } = db.get('INSERT INTO posts(user,space,kind,text,media,audience,created) VALUES(?,?,?,?,?,?,?) RETURNING id', me, space, kind, body, media, audience, now());
+        if (media && kind === 'post') social.addShots(me, id, a.shots);
+        social.mention(me, id, body);
         if (topic) db.run('UPDATE posts SET topic=? WHERE id=?', topic, id);
         if (options) more.addPoll(id, options);
         if (question) db.run('UPDATE posts SET question=? WHERE id=?', question, id);
@@ -221,6 +226,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       db.run('INSERT INTO comments(post,user,parent,text,created) VALUES(?,?,?,?,?)', p.id, me, to && (to.parent ?? to.id), text(a.text, 1000, 'التعليق'), now());
       if (to) note(to.user, me, 'reply', p.id);
       if (to?.user !== p.user) note(p.user, me, 'comment', p.id);
+      social.mention(me, p.id, a.text, '', [p.user, to?.user]);
     },
     deleteComment(me, { id }) {
       const c = db.get('SELECT * FROM comments WHERE id=?', int(id)) ?? gone();
@@ -358,23 +364,24 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     chats: (me) => db.all(`SELECT ${U}, x.text, x.type, x.created, x.a=${me} AS mine, (SELECT COUNT(*) FROM messages n WHERE n.a=u.id AND n.b=${me} AND n.seen=0 AND n.gone=0) AS unread
       FROM (SELECT CASE WHEN a=${me} THEN b ELSE a END AS who, MAX(id) AS last FROM messages WHERE (a=${me} OR b=${me}) AND gone=0 AND id NOT IN (SELECT message FROM hidden WHERE user=${me}) GROUP BY who) t
       JOIN messages x ON x.id=t.last JOIN users u ON u.id=t.who
-      WHERE u.banned=0 AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.a=u.id AND k.b=${me}) OR (k.a=${me} AND k.b=u.id)) ORDER BY x.id DESC`),
+      WHERE u.banned=0 AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.a=u.id AND k.b=${me}) OR (k.a=${me} AND k.b=u.id)) ORDER BY x.id DESC`).map((c) => ({ ...c, here: !!areFriends(me, c.id) && social.friendsHere(me).includes(c.id) })),
     chat(me, a) {
       const u = other(me, a.user);
       const { changes } = db.get('SELECT COUNT(*) AS changes FROM messages WHERE a=? AND b=? AND seen=0', u.id, me);
       if (changes) { db.run('UPDATE messages SET seen=1 WHERE a=? AND b=?', u.id, me); emit(u.id, 'seen'); }
-      return { user: u, canSend: areFriends(me, u.id),
-        messages: db.all(`SELECT id, a=? AS mine, text, media, type, secs, created, seen FROM messages WHERE ((a=? AND b=?) OR (a=? AND b=?)) AND gone=0 AND id NOT IN (SELECT message FROM hidden WHERE user=${me}) AND id<? ORDER BY id DESC LIMIT 50`, me, me, u.id, u.id, me, cursor(a.before)).reverse() };
+      return { user: u, canSend: areFriends(me, u.id), here: social.friendsHere(me).includes(u.id),
+        messages: social.dress(me, db.all(`SELECT id, a=? AS mine, re, post, text, media, type, secs, created, seen FROM messages WHERE ((a=? AND b=?) OR (a=? AND b=?)) AND gone=0 AND id NOT IN (SELECT message FROM hidden WHERE user=${me}) AND id<? ORDER BY id DESC LIMIT 50`, me, me, u.id, u.id, me, cursor(a.before)).reverse()) };
     },
     send(me, a) {
       const u = other(me, a.user); if (!areFriends(me, u.id)) fail(403, 'الرسايل بين الأصحاب بس');
-      const type = oneOf(a.type ?? '', ['', 'image', 'voice']); if (type && !a.media) fail(400, 'الملف مش مناسب، ارفعه تاني');
+      const type = oneOf(a.type ?? '', ['', 'image', 'voice', 'post']); if (type && type !== 'post' && !a.media) fail(400, 'الملف مش مناسب، ارفعه تاني');
       const body = text(a.text, 2000, 'الرسالة', !type), secs = type === 'voice' ? Math.min(int(a.secs), 600) : 0;
+      const x = social.extras(me, a, `((a=${me} AND b=${u.id}) OR (a=${u.id} AND b=${me}))`);
       tx(() => {
         // A sound recording arrives in a video container without a picture, so it is stored as sound.
-        const media = type ? claim(me, a.media, type === 'image' ? 'image' : 'video') : null;
+        const media = type && type !== 'post' ? claim(me, a.media, type === 'image' ? 'image' : 'video') : null;
         if (type === 'voice') db.run("UPDATE media SET mime=replace(mime,'video/','audio/') WHERE id=?", media);
-        db.run('INSERT INTO messages(a,b,text,media,type,secs,created) VALUES(?,?,?,?,?,?,?)', me, u.id, body, media, type, secs, now());
+        db.run('INSERT INTO messages(a,b,text,media,type,secs,re,post,created) VALUES(?,?,?,?,?,?,?,?,?)', me, u.id, body, media, type, secs, x.re, x.post, now());
       });
       emit(u.id, 'message'); push(u.id, { kind: 'message', name: user(me).name, ref: me, tag: 'chat:' + me });
     },
@@ -510,15 +517,16 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       more.leaving(id);
       const files = db.all('SELECT id FROM media WHERE user=?', id);
       const inMySpaces = db.all('SELECT p.media AS id FROM posts p JOIN spaces s ON s.id=p.space WHERE s.owner=? AND p.media IS NOT NULL', id);
+      const shots = db.all('SELECT h.media AS id FROM shots h JOIN posts p ON p.id=h.post JOIN spaces s ON s.id=p.space WHERE s.owner=?', id);
       const inMyChats = db.all('SELECT media AS id FROM messages WHERE b=? AND media IS NOT NULL', id);
       db.run('DELETE FROM users WHERE id=?', id);
-      for (const f of [...files, ...inMySpaces, ...inMyChats]) drop(f.id);
+      for (const f of [...files, ...inMySpaces, ...inMyChats, ...shots]) drop(f.id);
     },
     // Expired stories, uploads nobody used, and old sessions.
     cleanup() {
       for (const s of db.all('SELECT id, media FROM stories WHERE created<?', now() - DAY)) { db.run('DELETE FROM stories WHERE id=?', s.id); drop(s.media); }
       for (const m of db.all('SELECT id FROM media WHERE used=0 AND created<?', now() - DAY)) drop(m.id);
-      more.upkeep();
+      more.upkeep(); social.upkeep();
       if (daily) runHost({ db, now, publish: (id, post) => actions.createPost(id, { audience: 'public', ...post }) });
       db.run('DELETE FROM sessions WHERE expires<?', now());
       db.run('DELETE FROM codes WHERE expires<?', now());

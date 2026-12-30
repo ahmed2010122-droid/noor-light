@@ -48,7 +48,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 let a, b, c, boss;
 
 
-test('the pages have no syntax errors', () => { for (const f of ['app.js', 'calls.js', 'party.js', 'backend.js', 'more.js', 'stories.js']) assert.equal(spawnSync(process.execPath, ['--check', path.join(import.meta.dirname, 'public', f)]).status, 0, f); });
+test('the pages have no syntax errors', () => { for (const f of ['app.js', 'calls.js', 'party.js', 'social.js', 'backend.js', 'more.js', 'stories.js']) assert.equal(spawnSync(process.execPath, ['--check', path.join(import.meta.dirname, 'public', f)]).status, 0, f); });
 
 test('accounts', async () => {
   a = await join('aaa'); b = await join('bbb'); c = await join('ccc'); boss = await join('boss');
@@ -402,6 +402,38 @@ test('group calls', async () => {
   await q.do('partySignal', { room: r, sess: 'sq', user: p.id, to: 'sp', t: 'offer', sdp: 'v=0' }); await q.no(404, 'partySignal', { room: r, sess: 'sq', user: z.id, to: 'sz', t: 'offer', sdp: 'v=0' }); await q.no(404, 'partyPing', { room: r, sess: 'other' }); assert.equal((await q.do('partyPing', { room: r, sess: 'sq' })).people.length, 1);
   await z.do('block', { user: q.id, on: true }); await z.no(403, 'partyJoin', { room: r, sess: 'sz' }); await p.do('partyLeave', { room: r, sess: 'sp' }); assert.deepEqual((await p.do('room', { id: r })).party.people, ['gc2']); await q.do('roomRemove', { id: r, user: q.id }); assert.equal((await p.do('room', { id: r })).party, null);
   const ms = (await p.do('room', { id: r })).messages; assert.equal(ms.filter((m) => m.text.startsWith('📞')).length, 1);
+});
+
+test('replies, reactions and shared posts in chat', async () => {
+  const p = await join('sc1'), q = await join('sc2'), z = await join('sc3'); await befriend(p, q); await befriend(q, z); await p.do('send', { user: q.id, text: 'one' }); await z.do('send', { user: q.id, text: 'secret' });
+  const [m] = (await q.do('chat', { user: p.id })).messages, [s] = (await q.do('chat', { user: z.id })).messages; await q.do('send', { user: p.id, text: 'two', re: m.id }); await p.do('send', { user: q.id, text: 'three', re: s.id });
+  let c = (await p.do('chat', { user: q.id })).messages; assert.deepEqual([c[1].re.text, c[1].re.name, c[2].re], ['one', '', null]); await q.do('markMessage', { id: m.id, kind: 'love' }); await z.no(404, 'markMessage', { id: m.id, kind: 'love' }); await q.no(400, 'markMessage', { id: m.id, kind: 'x' });
+  c = (await p.do('chat', { user: q.id })).messages; assert.deepEqual(c[0].marks, [{ kind: 'love', n: 1, mine: 0 }]); await q.do('markMessage', { id: m.id, kind: 'love' }); await p.do('deleteMessage', { id: m.id }); c = (await p.do('chat', { user: q.id })).messages; assert.equal(c[0].re, null);
+  const mine = await p.do('createPost', { text: 'only my friends', audience: 'friends' }); await p.do('send', { user: q.id, type: 'post', post: mine.id }); await z.no(404, 'send', { user: q.id, type: 'post', post: mine.id }); assert.equal((await q.do('chat', { user: p.id })).messages.at(-1).post.text, 'only my friends');
+  await q.do('send', { user: z.id, type: 'post', post: mine.id }); assert.equal((await z.do('chat', { user: q.id })).messages.at(-1).post, null); // z is not p's friend
+  const r = (await q.do('createRoom', { name: 'g', users: [p.id, z.id] })).id; await p.do('roomSend', { room: r, text: 'hi' }); const g = (await z.do('room', { id: r })).messages[0]; await z.do('roomSend', { room: r, text: 'yo', re: g.id }); await z.do('markRoomMessage', { id: g.id, kind: 'ok' });
+  const l = (await q.do('room', { id: r })).messages; assert.deepEqual([l[1].re.name, l[0].marks[0].kind], ['sc1', 'ok']);
+});
+
+test('saving, editing, more photos and names in posts', async () => {
+  const p = await join('sv1'), q = await join('sv2'), z = await join('sv3'); await befriend(p, q); const up = async () => (await p.raw('upload', PNG)).data.id;
+  const x = await p.do('createPost', { text: 'hi @sv2 and @sv3 and mail a@sv2.com', media: await up(), shots: [await up(), await up()], audience: 'friends' }); assert.equal(x.shots.split(',').length, 2);
+  assert.equal((await q.do('notes')).filter((n) => n.kind === 'mention').length, 1); assert.equal((await z.do('notes')).length, 0); await z.no(404, 'savePost', { id: x.id }); assert.equal((await q.do('savePost', { id: x.id })).saved, 1); assert.deepEqual((await q.do('saved')).map((i) => i.id), [x.id]);
+  await q.no(403, 'editPost', { id: x.id, text: 'no' }); const e = await p.do('editPost', { id: x.id, text: 'new words @sv2' }); assert.ok(e.edited > 0 && e.text.startsWith('new')); assert.equal((await q.do('byName', { name: 'SV1' })).id, p.id); await q.no(404, 'byName', { name: 'nobody.here' });
+  await q.do('comment', { post: x.id, text: 'look @sv1' }); assert.deepEqual((await p.do('notes')).map((n) => n.kind).filter((k) => k !== 'friendOk' && k !== 'friendAsk'), ['comment']);
+  await p.do('deletePost', { id: x.id }); assert.equal((await q.do('saved')).length, 0);
+});
+
+test('who is here, and hiding it', async () => {
+  const p = await join('on1'), q = await join('on2'), z = await join('on3'); await befriend(p, q); await p.do('presence', { here: true }); assert.deepEqual((await q.do('presence', { here: true })).on, [p.id]); assert.deepEqual((await z.do('presence', { here: true })).on, []); assert.equal((await q.do('chat', { user: p.id })).here, true);
+  await p.do('setQuiet', { on: true }); assert.deepEqual((await q.do('presence', { here: true })).on, []); assert.deepEqual((await p.do('presence', { here: true })).on, []); await p.do('setQuiet', { on: false }); await p.do('presence', { here: false }); assert.deepEqual((await q.do('presence', { here: true })).on, []); await z.do('typing', { user: p.id }); await z.no(404, 'typing', { room: 99999 });
+});
+
+test('games', async () => {
+  const p = await join('gm1'), q = await join('gm2'), z = await join('gm3'); await befriend(p, q); await z.no(403, 'newGame', { user: p.id }); const g = await p.do('newGame', { user: q.id }); assert.equal((await q.do('newGame', { user: p.id })).id, g.id); await z.no(404, 'game', { id: g.id }); await q.no(400, 'play', { id: g.id, cell: 0 });
+  for (const [w, c] of [[p, 0], [q, 3], [p, 1], [q, 4]]) await w.do('play', { id: g.id, cell: c }); await p.no(400, 'play', { id: g.id, cell: 4 }); const end = await p.do('play', { id: g.id, cell: 2 }); assert.deepEqual([end.over, end.won], [true, true]); await q.no(400, 'play', { id: g.id, cell: 8 }); assert.equal((await q.do('games')).board[0].wins, 1);
+  let right = 0; for (let n = 0; n < 5; n++) { const s = await p.do('quiz'); assert.equal(s.question.options.length, 4); assert.ok(!('right' in s.question)); const a = await p.do('answerQuiz', { n, choice: 0 }); right += a.ok; await p.no(n < 4 ? 409 : 400, 'answerQuiz', { n, choice: 1 }); } assert.equal((await p.do('quiz')).question, null); assert.equal((await q.do('games')).board.find((u) => u.id === p.id)?.score, right);
+  const { QUIZ } = await import('./quiz.js'); for (const s of QUIZ) { assert.equal(s.length, 5); assert.equal(new Set(s.slice(1)).size, 4, s[0]); }
 });
 
 test('news and stories by subject', async () => {
