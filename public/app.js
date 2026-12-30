@@ -236,6 +236,7 @@ function gate(mode = 'login') {
     ${up ? '<label>الاسم<input name="name" maxlength="40" autocomplete="name" required></label>' : ''}
     <label>اسم المستخدم<input name="username" dir="ltr" autocapitalize="none" spellcheck="false" autocomplete="username" maxlength="20" required ${up ? 'pattern="[A-Za-z0-9_.]{3,20}" title="من 3 لـ 20 حرف إنجليزي أو رقم" placeholder="ahmed_99"' : ''}></label>
     <label>كلمة السر${up ? ' (8 حروف على الأقل)' : ''}<input name="password" type="password" dir="ltr" ${up ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'} required></label>
+    ${document.body.hasAttribute('data-trial') ? '<p><b>نسخة تجربة:</b> الحسابات والرسايل بتتمسح كل فترة. لو حسابك اختفى، اعمل واحد جديد.</p>' : ''}
     ${up ? `<p class="mute">بإنشاء الحساب إنت موافق على ${LEGAL}.</p>` : ''}
     <button class="btn wide">${up ? 'إنشاء الحساب' : 'دخول'}</button><button type="button" class="btn soft wide" data-a="gate" data-id="${up ? 'login' : 'signup'}">${up ? 'عندي حساب' : 'اعمل حساب جديد'}</button></form></main>`;
 }

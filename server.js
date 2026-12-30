@@ -12,8 +12,10 @@ import { SCHEMA, AppError, createCore, cleanUsername } from './core.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
 const DATA = path.resolve(process.env.DATA_DIR || path.join(here, 'data'));
-const PROXY = process.env.TRUST_PROXY === '1';            // set to 1 behind a host that adds HTTPS for you
-const IP_HEADER = (process.env.IP_HEADER || 'x-forwarded-for').toLowerCase(); // where the host puts the visitor's address
+const ON_RENDER = process.env.RENDER === 'true';           // Render sets this by itself
+const TRIAL = ON_RENDER && !process.env.DATA_DIR;          // no lasting storage: everything is wiped on restart
+const PROXY = (process.env.TRUST_PROXY ?? (ON_RENDER ? '1' : '')) === '1';            // set to 1 behind a host that adds HTTPS for you
+const IP_HEADER = (process.env.IP_HEADER || (ON_RENDER ? 'cf-connecting-ip' : 'x-forwarded-for')).toLowerCase(); // where the host puts the visitor's address
 const ADMIN = (process.env.ADMIN_USERNAME || '').toLowerCase(); // this username becomes the moderator when it signs up
 const UPLOADS = path.join(DATA, 'uploads'), PUBLIC = path.join(here, 'public');
 const MONTH = 30 * 86400000, MAX_IMAGE = 8 << 20, MAX_VIDEO = 40 << 20;
@@ -191,6 +193,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end();
     if (url.startsWith('/media/')) return whoIs(req) ? await sendMedia(req, res, url.slice(7)) : res.writeHead(401).end();
     if (legal.has(url)) { res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache' }); return res.end(legal.get(url)); }
+    if (TRIAL && (url === '/' || url === '/index.html')) { res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache' }); return res.end(fs.readFileSync(files.get('/'), 'utf8').replace('<body>', '<body data-trial>')); }
     const file = files.get(url);
     if (!file) return res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('الصفحة مش موجودة');
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': file.endsWith('.woff2') ? 'public, max-age=31536000' : 'no-cache' });
