@@ -354,6 +354,13 @@ test('the notification key survives copying on a phone', async () => {
   for (const [x, say] of [['{"project_info":{}}', /google-services/], [good.slice(0, 900), /ناقص/], ['noor-light-firebase.json', /قصير/], [good.replace(/(MII.{40}).{30}/, '$1'), /حروف/]]) assert.throws(() => readKey(x), (e) => say.test(e.message) && !e.message.includes('MII'));
 });
 
+test('taking back a friend request', async () => {
+  const a = await join('tb1'), b = await join('tb2'); await a.do('befriend', { user: b.id, act: 'add' });
+  assert.deepEqual((await a.do('sentRequests')).map((u) => u.id), [b.id]); assert.equal((await b.do('sentRequests')).length, 0); assert.equal((await b.do('requests')).length, 1);
+  await a.do('befriend', { user: b.id, act: 'remove' });
+  assert.equal((await a.do('sentRequests')).length, 0); assert.equal((await b.do('requests')).length, 0); assert.ok(!(await b.do('notes')).some((n) => n.kind === 'friendAsk'));
+});
+
 test('news and stories by subject', async () => {
   const p = await join('tt1'), z = await join('tt2'); await p.no(400, 'createPost', { text: 'x', topic: 'politics' }); const x = await p.do('createPost', { text: 'goal', topic: 'sport', audience: 'public' }), y = await p.do('createPost', { text: 'mine', topic: 'sport', audience: 'friends' });
   assert.deepEqual((await z.do('topic', { topic: 'sport' })).map((i) => i.id), [x.id]); assert.deepEqual((await p.do('topic', { topic: 'sport' })).map((i) => i.id), [y.id, x.id]); assert.equal((await z.do('topic', { topic: 'art' })).length, 0); await z.no(400, 'topic', { topic: '' });

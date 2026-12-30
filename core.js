@@ -311,11 +311,12 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     },
     friends: (me) => db.all(`SELECT ${U}, f.circle FROM friends f JOIN users u ON u.id=f.b WHERE f.a=? AND f.status='ok' AND u.banned=0 ORDER BY u.name`, me),
     requests: (me) => db.all(`SELECT ${U} FROM friends f JOIN users u ON u.id=f.a WHERE f.b=? AND f.status='pending' AND u.banned=0`, me),
+    sentRequests: (me) => db.all(`SELECT ${U} FROM friends f JOIN users u ON u.id=f.b WHERE f.a=? AND f.status='pending' AND u.banned=0`, me),
     befriend(me, a) {
       const u = other(me, a.user); if (u.id === me) fail(400, 'ده حسابك إنت');
       const act = oneOf(a.act, ['add', 'remove']); if (u.username === HOST) fail(400, 'ده حساب التطبيق. منشوراته بتظهرلك من غير صداقة');
       tx(() => {
-        if (act === 'remove') return db.run('DELETE FROM friends WHERE (a=? AND b=?) OR (a=? AND b=?)', me, u.id, u.id, me);
+        if (act === 'remove') { db.run("DELETE FROM notes WHERE kind='friendAsk' AND ((user=? AND actor=?) OR (user=? AND actor=?))", u.id, me, me, u.id); return db.run('DELETE FROM friends WHERE (a=? AND b=?) OR (a=? AND b=?)', me, u.id, u.id, me); }
         if (areFriends(me, u.id)) return;
         // Adding someone who already asked you is the same as accepting.
         if (db.get("SELECT 1 x FROM friends WHERE a=? AND b=? AND status='pending'", u.id, me)) {

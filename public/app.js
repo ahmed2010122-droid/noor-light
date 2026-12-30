@@ -171,8 +171,8 @@ const screens = {
       <div class="col" id="posts">${posts(u.posts, u.mine ? 'لسه منشرتش حاجة.' : 'مفيش منشورات متاحة ليك.')}</div></div>` };
   },
   async friends() {
-    const [req, list] = await Promise.all([call('requests'), call('friends')]);
-    return { title: 'أصحابي', right: `<button class="ico" data-a="search" aria-label="بحث عن ناس">${icon('search')}</button>`, html: `<div class="list">${backend.demo ? '' : '<button class="btn" data-a="invite">ادعي أصحابك</button>'}${req.length ? `<h2>طلبات صداقة</h2>${req.map((u) => person(u, relation({ ...u, relation: 'got' }))).join('')}<h2>أصحابي</h2>` : ''}
+    const [req, list, sent] = await Promise.all([call('requests'), call('friends'), backend.demo ? [] : call('sentRequests')]);
+    return { title: 'أصحابي', right: `<button class="ico" data-a="search" aria-label="بحث عن ناس">${icon('search')}</button>`, html: `<div class="list">${backend.demo ? '' : '<button class="btn" data-a="invite">ادعي أصحابك</button>'}${req.length ? `<h2>طلبات صداقة</h2>${req.map((u) => person(u, relation({ ...u, relation: 'got' }))).join('')}` : ''}${sent.length ? `<h2>طلبات بعتها</h2>${sent.map((u) => person(u, relation({ ...u, relation: 'sent' }))).join('')}` : ''}${req.length || sent.length ? '<h2>أصحابي</h2>' : ''}
       ${list.length ? list.map((u) => person(u, `${u.circle ? `<span class="mute">${CIRCLES[u.circle]}</span>` : ''}<button class="btn" data-a="chat" data-id="${u.id}">رسالة</button>`)).join('') : '<p class="empty">لسه مضفتش أصحاب. دوّر عليهم من علامة البحث.</p>'}</div>` };
   },
   async search() { return { title: 'دوّر على ناس', html: `<div class="list">${searchBox('', 'الاسم أو اسم المستخدم')}<div class="col" id="results">${await results.search('')}</div></div>` }; },
@@ -460,10 +460,10 @@ const H = {
   },
   unpick: (el) => preview(el.closest('form'), null),
   async friend(el, id) {
-    if (el.dataset.act === 'remove' && el.textContent === 'أصحاب' && !await ask('تلغي الصداقة؟', 'إلغاء الصداقة')) return;
-    await call('befriend', { user: id, act: el.dataset.act }); await refreshMe(); await reload();
+    const said = el.textContent; if (el.dataset.act === 'remove' && said === 'أصحاب' && !await ask('تلغي الصداقة؟', 'إلغاء الصداقة')) return;
+    await call('befriend', { user: id, act: el.dataset.act }); if (said === 'إلغاء الطلب') toast('الطلب اتلغى'); await refreshMe(); await reload();
   },
-  async userMenu(_, id) { const k = await menu([['report', 'بلاغ عن الحساب'], ['block', 'حظر']]); if (k === 'report') await report('user', id); if (k === 'block') await block(id, 'الحساب ده'); },
+  async userMenu(_, id) { const friend = !!$(`[data-circle="${id}"]`), k = await menu([friend && ['unfriend', 'إلغاء الصداقة'], ['report', 'بلاغ عن الحساب'], ['block', 'حظر']]); if (k === 'report') await report('user', id); if (k === 'block') await block(id, 'الحساب ده'); if (k === 'unfriend' && await ask('تلغي الصداقة؟', 'إلغاء الصداقة')) { await call('befriend', { user: id, act: 'remove' }); toast('الصداقة اتلغت'); await refreshMe(); await reload(); } },
   async unblock(_, id) { await call('block', { user: id, on: false }); await reload(); },
   async join(el, id) {
     const leaving = el.classList.contains('soft'); if (leaving && !await ask('تخرج أو تلغي المتابعة؟', 'أيوه')) return;
