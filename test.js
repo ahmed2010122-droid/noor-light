@@ -26,7 +26,8 @@ class Person {
   async do(name, args = {}) { const r = await this.raw(name, JSON.stringify(args)); if (r.status !== 200) throw Object.assign(new Error(r.data.error), { status: r.status }); return r.data; }
   no(status, name, args) { return assert.rejects(this.do(name, args), (e) => { assert.equal(e.status, status, `${name}: ${e.message}`); return true; }); }
 }
-async function join(username) { const p = new Person(); await p.do('signup', { username, name: username, password: 'password-1' }); p.id = (await p.do('me')).id; return p; }
+let joined = 0;
+async function join(username) { const p = new Person(); assert.equal((await p.raw('signup', JSON.stringify({ username, name: username, password: 'password-1' }), { 'cf-connecting-ip': '198.51.100.' + ++joined })).status, 200); p.id = (await p.do('me')).id; return p; }
 const befriend = async (a, b) => { await a.do('befriend', { user: b.id, act: 'add' }); await b.do('befriend', { user: a.id, act: 'add' }); };
 const sees = async (p, id) => { try { await p.do('post', { id }); return true; } catch (e) { assert.equal(e.status, 404); return false; } };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -239,6 +240,41 @@ test('a new account opens only after its email is confirmed', async () => {
     await n.no(400, 'contact', { email: '', password: 'password-1' }); await n.do('contact', { email: 'right@mail.com', phone: '', password: 'password-1' });
     await n.do('confirmEmail', { code: await mailTo('right@mail.com', 1) }); await n.do('feed'); assert.equal((await n.do('me')).mail, ''); assert.equal((await old.do('people', { q: 'new' })).length, 1);
   } finally { await stop(s); fs.rmSync(dir2, { recursive: true, force: true }); }
+});
+
+test('photos and voice in chat, reactions and replies', async () => {
+  const p = await join('mm1'), q = await join('mm2'), z = await join('mm3'); await befriend(p, q);
+  const up = async (who, b) => (await who.raw('upload', b)).data.id, get = async (who, id) => (await fetch(base + 'media/' + id, { headers: { cookie: who.cookie } }));
+  const WEBM = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(40)]);
+  const pic = await up(p, PNG), voice = await up(p, WEBM);
+  await p.no(400, 'send', { user: q.id, type: 'voice', media: pic, secs: 3 }); await p.no(400, 'send', { user: q.id, type: 'image' }); await p.no(400, 'send', { user: q.id, text: ' ' });
+  await p.do('send', { user: q.id, type: 'image', media: pic }); await p.do('send', { user: q.id, type: 'voice', media: voice, secs: 7 });
+  await p.no(400, 'send', { user: q.id, type: 'image', media: pic }); await z.no(403, 'send', { user: q.id, type: 'image', media: await up(z, PNG) });
+  const m = (await q.do('chat', { user: p.id })).messages; assert.deepEqual(m.map((x) => [x.type, x.secs, x.media]), [['image', 0, pic], ['voice', 7, voice]]);
+  assert.equal((await q.do('chats'))[0].type, 'voice');
+  for (const id of [pic, voice]) { assert.equal((await get(p, id)).status, 200); assert.equal((await get(q, id)).status, 200); assert.equal((await get(z, id)).status, 404); }
+  assert.equal((await get(q, voice)).headers.get('content-type'), 'audio/webm');
+  // Reactions
+  const post = await p.do('createPost', { text: 'hi', audience: 'public' });
+  assert.equal((await q.do('like', { id: post.id })).liked, 'light'); let r = await q.do('like', { id: post.id, kind: 'laugh' }); assert.deepEqual([r.liked, r.likes, r.kinds], ['laugh', 1, 'laugh']);
+  r = await z.do('like', { id: post.id, kind: 'love' }); assert.equal(r.likes, 2); assert.equal((await p.do('reactions', { id: post.id })).length, 2);
+  r = await q.do('like', { id: post.id }); assert.deepEqual([r.liked, r.likes], [null, 1]); await q.no(400, 'like', { id: post.id, kind: 'angry' });
+  // Replies
+  await q.do('comment', { post: post.id, text: 'c1' }); const c1 = (await p.do('comments', { post: post.id }))[0];
+  await z.do('comment', { post: post.id, text: 'r1', parent: c1.id }); const r1 = (await p.do('comments', { post: post.id }))[1]; assert.equal(r1.parent, c1.id);
+  await p.do('comment', { post: post.id, text: 'r2', parent: r1.id }); assert.equal((await p.do('comments', { post: post.id }))[2].parent, c1.id);
+  assert.ok((await q.do('notes')).some((n) => n.kind === 'reply' && n.ref === post.id)); assert.ok((await z.do('notes')).some((n) => n.kind === 'reply'));
+  const other = await p.do('createPost', { text: 'x', audience: 'public' }); await q.no(404, 'comment', { post: other.id, text: 'no', parent: c1.id });
+  await q.do('deleteComment', { id: c1.id }); assert.equal((await p.do('comments', { post: post.id })).length, 0);
+  // Files leave with the account of either person
+  await q.do('deleteAccount', { password: 'password-1' }); assert.equal((await get(p, pic)).status, 404);
+});
+
+test('a database from an older version gains the new columns', async () => {
+  const { DatabaseSync } = await import('node:sqlite'), { SCHEMA, migrate } = await import('./core.js'), s = new DatabaseSync(':memory:'); s.exec(SCHEMA);
+  const d = { get: (q, ...a) => s.prepare(q).get(...a), run: (q, ...a) => s.prepare(q).run(...a) };
+  s.exec("INSERT INTO users(id,username,name,created) VALUES(1,'a','a',1); INSERT INTO posts(id,user,kind,audience,created) VALUES(1,1,'post','public',1); INSERT INTO likes(post,user) VALUES(1,1); INSERT INTO messages(a,b,text,created) VALUES(1,1,'hi',1)");
+  migrate(d); migrate(d); assert.equal(d.get('SELECT kind FROM likes').kind, 'light'); assert.equal(d.get('SELECT type FROM messages').type, '');
 });
 
 test('login is limited', async () => {

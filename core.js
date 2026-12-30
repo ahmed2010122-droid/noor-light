@@ -32,7 +32,16 @@ CREATE INDEX IF NOT EXISTS notes_user ON notes(user);
 CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, ref INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
 `;
 
+// Columns added after the first release. Runs at every start and only adds what is missing.
+export function migrate(db) {
+  for (const [table, column, type] of [['messages', 'media', 'TEXT'], ['messages', 'type', "TEXT NOT NULL DEFAULT ''"], ['messages', 'secs', 'INTEGER NOT NULL DEFAULT 0'], ['likes', 'kind', "TEXT NOT NULL DEFAULT 'light'"], ['comments', 'parent', 'INTEGER REFERENCES comments(id) ON DELETE CASCADE']])
+    if (!db.get('SELECT 1 x FROM pragma_table_info(?) WHERE name=?', table, column)) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  db.run('CREATE INDEX IF NOT EXISTS messages_media ON messages(media) WHERE media IS NOT NULL');
+  db.run('CREATE INDEX IF NOT EXISTS comments_parent ON comments(parent) WHERE parent IS NOT NULL');
+}
+
 const DAY = 86400000, PAGE = 15;
+const REACTIONS = ['light', 'love', 'laugh', 'wow', 'sad'];
 const CIRCLES = ['uni', 'work', 'hobby'];
 
 export class AppError extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -95,7 +104,8 @@ export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Da
   const posts = (me, where, args = [], limit = PAGE, order = 'p.id DESC') => db.all(`SELECT p.id, p.user, p.space, p.kind, p.text, p.media, p.audience, p.created,
       u.name, u.username, u.avatar, s.name AS spaceName, s.kind AS spaceKind, s.owner AS spaceOwner,
       (SELECT COUNT(*) FROM likes l WHERE l.post=p.id) AS likes,
-      EXISTS(SELECT 1 FROM likes l WHERE l.post=p.id AND l.user=${me}) AS liked,
+      (SELECT l.kind FROM likes l WHERE l.post=p.id AND l.user=${me}) AS liked,
+      (SELECT group_concat(kind) FROM (SELECT l.kind FROM likes l WHERE l.post=p.id GROUP BY l.kind ORDER BY COUNT(*) DESC, l.kind LIMIT 3)) AS kinds,
       (SELECT COUNT(*) FROM comments c WHERE c.post=p.id) AS comments
     FROM posts p JOIN users u ON u.id=p.user LEFT JOIN spaces s ON s.id=p.space
     WHERE ${visible(me)} AND ${where} ORDER BY ${order} LIMIT ${limit}`, ...args);
@@ -158,22 +168,32 @@ export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Da
       if (p.user !== me && p.spaceOwner !== me) fail(403, 'مش مسموح');
       removePost(p.id);
     },
-    like(me, { id }) {
-      const p = post(me, id);
-      if (p.liked) db.run('DELETE FROM likes WHERE post=? AND user=?', p.id, me);
-      else { db.run('INSERT INTO likes(post,user) VALUES(?,?)', p.id, me); note(p.user, me, 'like', p.id); }
+    // Without a kind it switches the reaction on or off. With one it sets that reaction, and the same one again removes it.
+    like(me, { id, kind }) {
+      const p = post(me, id), next = oneOf(kind ?? (p.liked || 'light'), REACTIONS);
+      if (p.liked === next) db.run('DELETE FROM likes WHERE post=? AND user=?', p.id, me);
+      else { db.run('INSERT OR REPLACE INTO likes(post,user,kind) VALUES(?,?,?)', p.id, me, next); if (!p.liked) note(p.user, me, 'like', p.id); }
       return post(me, id);
+    },
+    reactions(me, { id }) {
+      const p = post(me, id);
+      return db.all(`SELECT ${U}, l.kind FROM likes l JOIN users u ON u.id=l.user WHERE l.post=? AND u.banned=0
+        AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.a=u.id AND k.b=?) OR (k.a=? AND k.b=u.id)) ORDER BY l.rowid DESC LIMIT 200`, p.id, me, me);
     },
     comments(me, { post: id }) {
       const p = post(me, id);
-      return db.all(`SELECT c.id, c.user, c.text, c.created, u.name, u.avatar FROM comments c JOIN users u ON u.id=c.user
+      return db.all(`SELECT c.id, c.user, c.parent, c.text, c.created, u.name, u.avatar FROM comments c JOIN users u ON u.id=c.user
         WHERE c.post=? AND u.banned=0 AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.a=c.user AND k.b=?) OR (k.a=? AND k.b=c.user)) ORDER BY c.id DESC LIMIT 200`, p.id, me, me).reverse()
         .map((c) => ({ ...c, canDelete: c.user === me || p.user === me || p.spaceOwner === me }));
     },
     comment(me, a) {
       const p = post(me, a.post);
-      db.run('INSERT INTO comments(post,user,text,created) VALUES(?,?,?,?)', p.id, me, text(a.text, 1000, 'التعليق'), now());
-      note(p.user, me, 'comment', p.id);
+      let to = null;
+      if (a.parent != null) { to = db.get('SELECT id, user, parent FROM comments WHERE id=? AND post=?', int(a.parent), p.id) ?? gone(); if (blocked(me, to.user)) gone(); }
+      // Replies stay one level deep: a reply to a reply goes under the same comment.
+      db.run('INSERT INTO comments(post,user,parent,text,created) VALUES(?,?,?,?,?)', p.id, me, to && (to.parent ?? to.id), text(a.text, 1000, 'التعليق'), now());
+      if (to) note(to.user, me, 'reply', p.id);
+      if (to?.user !== p.user) note(p.user, me, 'comment', p.id);
     },
     deleteComment(me, { id }) {
       const c = db.get('SELECT * FROM comments WHERE id=?', int(id)) ?? gone();
@@ -307,7 +327,7 @@ export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Da
     },
 
     // ---- private chat (friends only) ----
-    chats: (me) => db.all(`SELECT ${U}, x.text, x.created, x.a=${me} AS mine, (SELECT COUNT(*) FROM messages n WHERE n.a=u.id AND n.b=${me} AND n.seen=0) AS unread
+    chats: (me) => db.all(`SELECT ${U}, x.text, x.type, x.created, x.a=${me} AS mine, (SELECT COUNT(*) FROM messages n WHERE n.a=u.id AND n.b=${me} AND n.seen=0) AS unread
       FROM (SELECT CASE WHEN a=${me} THEN b ELSE a END AS who, MAX(id) AS last FROM messages WHERE a=${me} OR b=${me} GROUP BY who) t
       JOIN messages x ON x.id=t.last JOIN users u ON u.id=t.who
       WHERE u.banned=0 AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.a=u.id AND k.b=${me}) OR (k.a=${me} AND k.b=u.id)) ORDER BY x.id DESC`),
@@ -316,11 +336,18 @@ export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Da
       const { changes } = db.get('SELECT COUNT(*) AS changes FROM messages WHERE a=? AND b=? AND seen=0', u.id, me);
       if (changes) { db.run('UPDATE messages SET seen=1 WHERE a=? AND b=?', u.id, me); emit(u.id, 'seen'); }
       return { user: u, canSend: areFriends(me, u.id),
-        messages: db.all('SELECT id, a=? AS mine, text, created, seen FROM messages WHERE ((a=? AND b=?) OR (a=? AND b=?)) AND id<? ORDER BY id DESC LIMIT 50', me, me, u.id, u.id, me, cursor(a.before)).reverse() };
+        messages: db.all('SELECT id, a=? AS mine, text, media, type, secs, created, seen FROM messages WHERE ((a=? AND b=?) OR (a=? AND b=?)) AND id<? ORDER BY id DESC LIMIT 50', me, me, u.id, u.id, me, cursor(a.before)).reverse() };
     },
     send(me, a) {
       const u = other(me, a.user); if (!areFriends(me, u.id)) fail(403, 'الرسايل بين الأصحاب بس');
-      db.run('INSERT INTO messages(a,b,text,created) VALUES(?,?,?,?)', me, u.id, text(a.text, 2000, 'الرسالة'), now());
+      const type = oneOf(a.type ?? '', ['', 'image', 'voice']); if (type && !a.media) fail(400, 'الملف مش مناسب، ارفعه تاني');
+      const body = text(a.text, 2000, 'الرسالة', !type), secs = type === 'voice' ? Math.min(int(a.secs), 600) : 0;
+      tx(() => {
+        // A sound recording arrives in a video container without a picture, so it is stored as sound.
+        const media = type ? claim(me, a.media, type === 'image' ? 'image' : 'video') : null;
+        if (type === 'voice') db.run("UPDATE media SET mime=replace(mime,'video/','audio/') WHERE id=?", media);
+        db.run('INSERT INTO messages(a,b,text,media,type,secs,created) VALUES(?,?,?,?,?,?,?)', me, u.id, body, media, type, secs, now());
+      });
       emit(u.id, 'message');
     },
 
@@ -391,6 +418,8 @@ export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Da
   };
 
   return {
+    // A file sent in a private chat opens for its two people only.
+    mayOpen(me, id) { const m = db.get('SELECT a, b FROM messages WHERE media=?', id); return !m || m.a === me || m.b === me; },
     call(name, me, args) {
       if (!Object.hasOwn(actions, name)) fail(404, 'طلب غير معروف');
       if (!Number.isSafeInteger(me) || !user(me)) fail(401, 'سجّل دخولك الأول');
@@ -404,8 +433,9 @@ export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Da
     deleteUser(id) {
       const files = db.all('SELECT id FROM media WHERE user=?', id);
       const inMySpaces = db.all('SELECT p.media AS id FROM posts p JOIN spaces s ON s.id=p.space WHERE s.owner=? AND p.media IS NOT NULL', id);
+      const inMyChats = db.all('SELECT media AS id FROM messages WHERE b=? AND media IS NOT NULL', id);
       db.run('DELETE FROM users WHERE id=?', id);
-      for (const f of [...files, ...inMySpaces]) drop(f.id);
+      for (const f of [...files, ...inMySpaces, ...inMyChats]) drop(f.id);
     },
     // Expired stories, uploads nobody used, and old sessions.
     cleanup() {

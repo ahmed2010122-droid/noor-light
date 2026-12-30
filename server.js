@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { openKeep } from './keep.js';
-import { SCHEMA, AppError, createCore, cleanUsername } from './core.js';
+import { SCHEMA, AppError, createCore, cleanUsername, migrate } from './core.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -39,6 +39,7 @@ const db = {
   get: (sql, ...a) => { const r = prep(sql).get(...a); return r && { ...r }; },
   run: (sql, ...a) => prep(sql).run(...a),
 };
+migrate(db);
 
 // ---- live updates (server-sent events) ----
 const live = new Map();
@@ -326,7 +327,10 @@ const server = http.createServer(async (req, res) => {
       return json(200, out);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end();
-    if (url.startsWith('/media/')) return whoIs(req) && !isPending(whoIs(req)) ? await sendMedia(req, res, url.slice(7)) : res.writeHead(401).end();
+    if (url.startsWith('/media/')) {
+      const me = whoIs(req); if (!me || isPending(me)) return res.writeHead(401).end();
+      return core.mayOpen(me, url.slice(7)) ? await sendMedia(req, res, url.slice(7)) : res.writeHead(404).end();
+    }
     if (legal.has(url)) { res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache' }); return res.end(legal.get(url)); }
     if ((TRIAL || !MUST) && (url === '/' || url === '/index.html')) { res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache' }); return res.end(fs.readFileSync(files.get('/'), 'utf8').replace('<body>', `<body${TRIAL ? ' data-trial' : ''}${MUST ? '' : ' data-nomail'}>`)); }
     const file = files.get(url);
