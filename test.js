@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // Runs the real server on a temporary folder and checks accounts, privacy and safety: `npm test`
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -359,6 +360,12 @@ test('taking back a friend request', async () => {
   assert.deepEqual((await a.do('sentRequests')).map((u) => u.id), [b.id]); assert.equal((await b.do('sentRequests')).length, 0); assert.equal((await b.do('requests')).length, 1);
   await a.do('befriend', { user: b.id, act: 'remove' });
   assert.equal((await a.do('sentRequests')).length, 0); assert.equal((await b.do('requests')).length, 0); assert.ok(!(await b.do('notes')).some((n) => n.kind === 'friendAsk'));
+});
+
+test('videos play inside the app, from YouTube only', async () => {
+  assert.match((await fetch(base)).headers.get('content-security-policy'), /frame-src https:\/\/www\.youtube-nocookie\.com;/);
+  const s = readFileSync('public/more.js', 'utf8'), ids = [...s.matchAll(/'(UC[^']+)'/g)].map((m) => m[1]); assert.ok(ids.length > 5); for (const i of ids) assert.match(i, /^UC[\w-]{22}$/); assert.ok(!s.includes('shorouknews'));
+  const { FILMS } = await import('./public/stories.js'); assert.equal(FILMS.length, 12);
 });
 
 test('news and stories by subject', async () => {

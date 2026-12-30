@@ -51,7 +51,7 @@ export function migrate(db) {
 
 const DAY = 86400000, PAGE = 15;
 const dayOf = (t) => Math.floor((t + 3 * 3600000) / DAY); // days change at midnight in Riyadh
-const TOPICS = ['art', 'sport', 'money', 'story'];
+const TOPICS = ['news', 'sport', 'film', 'art', 'money', 'story'];
 const REACTIONS = ['light', 'love', 'laugh', 'wow', 'sad'];
 const CIRCLES = ['uni', 'work', 'hobby'];
 

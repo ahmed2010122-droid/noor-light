@@ -1,5 +1,5 @@
 // The app's own account. It posts a few things a day so the home page has something to read, and is always shown as the app, never as a person.
-import { STORIES } from './public/stories.js';
+import { STORIES, FILMS } from './public/stories.js';
 export const HOST = 'noor-light'; // nobody can sign up with this name: usernames have no hyphen
 
 const POLLS = [
@@ -26,10 +26,10 @@ const HOUR = 3600000, DAY = 24 * HOUR, SLOTS = [8, 12, 16, 20];
 export function runHost({ db, now, publish }) {
   const u = db.get('SELECT id, banned FROM users WHERE username=?', HOST); if (u?.banned) return; // an admin turned it off
   const me = u?.id ?? db.get("INSERT INTO users(username,name,bio,created) VALUES(?,'نور لايت','حساب التطبيق الرسمي',?) RETURNING id", HOST, now()).id;
-  const poll = (n) => { const [topic, text, options] = POLLS[n % POLLS.length]; publish(me, { text, topic, poll: options }); }, talk = (n) => { const [topic, text] = TALKS[n % TALKS.length]; publish(me, { text, topic }); }, story = (n) => { const [t, x] = STORIES[n % STORIES.length]; publish(me, { text: `📖 ${t}\n\n${x}`, topic: 'story' }); };
+  const poll = (n) => { const [topic, text, options] = POLLS[n % POLLS.length]; publish(me, { text, topic, poll: options }); }, talk = (n) => { const [topic, text] = TALKS[n % TALKS.length]; publish(me, { text, topic }); }, story = (n) => { const [t, x] = STORIES[n % STORIES.length]; publish(me, { text: `📖 ${t}\n\n${x}`, topic: 'story' }); }, film = (n) => { const [t, x] = FILMS[n % FILMS.length]; publish(me, { text: `🎬 حكاية فيلم: ${t}\n\n${x}\n\nشفته؟ قول رأيك من غير ما تحرق النهاية.`, topic: 'film' }); };
   const local = now() + 3 * HOUR, day = Math.floor(local / DAY); // Riyadh time
   if (!db.get('SELECT 1 x FROM posts WHERE user=?', me)) { talk(day + 1); talk(day + 2); poll(2 * day - 1); story(Math.floor(day / 2) + 1); poll(2 * day - 2); publish(me, { text: WELCOME }); return; }
   const slot = SLOTS.findLastIndex((h) => local % DAY >= h * HOUR); if (slot < 0) return;
   if (db.get('SELECT 1 x FROM posts WHERE user=? AND created>=?', me, day * DAY + SLOTS[slot] * HOUR - 3 * HOUR)) return; // one a slot, and nothing is made up for hours the server slept
-  if (slot === 0) { if (day % 2) talk(day + 7); else story(Math.floor(day / 2)); } else if (slot === 1) poll(2 * day); else if (slot === 2) talk(day); else poll(2 * day + 1);
+  if (slot === 0) { if (day % 2) talk(day + 7); else story(Math.floor(day / 2)); } else if (slot === 1) poll(day); else if (slot === 2) talk(day); else film(day + 1);
 }
