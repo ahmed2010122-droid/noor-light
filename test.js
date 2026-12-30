@@ -19,7 +19,7 @@ before(async () => {
     const m = JSON.parse(b).message; pushes.push({ url: q.url, auth: q.headers.authorization, ...m });
     s.writeHead(m.token.startsWith('gone') ? 404 : 200).end('{}');
   }).listen(3976);
-  server = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_USERNAME: 'boss', TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', OWNER_NAME: '<b>x', CONTACT_EMAIL: 'a@b.c', FIREBASE_KEY: Buffer.from(JSON.stringify({ project_id: 'noor-light', client_email: 'x@y.z', private_key: keys.privateKey })).toString('base64'), FIREBASE_API: 'http://127.0.0.1:3976', REQUIRE_EMAIL: '0', BREVO_API_KEY: 'k', MAIL_FROM: 'from@x.com', MAIL_API: 'http://127.0.0.1:3978/' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  server = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_USERNAME: 'boss', TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', OWNER_NAME: '<b>x', CONTACT_EMAIL: 'a@b.c', FIREBASE_KEY: Buffer.from(JSON.stringify({ project_id: 'noor-light', client_email: 'x@y.z', private_key: keys.privateKey })).toString('base64'), FIREBASE_API: 'http://127.0.0.1:3976', PUSH_TEST_MS: '20', REQUIRE_EMAIL: '0', BREVO_API_KEY: 'k', MAIL_FROM: 'from@x.com', MAIL_API: 'http://127.0.0.1:3978/' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 50; i++) { try { await fetch(base + 'health'); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   throw new Error('server did not start');
 });
@@ -370,6 +370,8 @@ test('numbers for the admin', async () => {
 test('notifications on the phone', async () => {
   const p = await join('nn1'), q = await join('nn2'); const wait = async (n) => { for (let i = 0; i < 60 && pushes.length < n; i++) await new Promise((r) => setTimeout(r, 25)); return pushes.splice(0); };
   const T = 'token-of-the-phone-of-q-1234567890'; await new Person().no(401, 'device', { token: T }); await q.no(400, 'device', { token: 'x' }); await q.do('device', { token: T });
+  assert.equal((await p.do('pushTest')).state, 'phone'); assert.equal((await q.do('pushTest')).state, 'sent'); assert.equal((await wait(1))[0].data.kind, 'test');
+  const st = await boss.do('stats'); assert.deepEqual([st.push.on, st.push.phones, st.push.error], [true, 1, '']);
   await p.do('befriend', { user: q.id, act: 'add' }); let got = await wait(1);
   assert.deepEqual([got.length, got[0].token, got[0].data.kind, got[0].data.name, got[0].data.ref, got[0].auth, got[0].url], [1, T, 'friendAsk', 'nn1', String(p.id), 'Bearer good', '/v1/projects/noor-light/messages:send']);
   await q.do('befriend', { user: p.id, act: 'add' }); await p.do('send', { user: q.id, text: 'a private secret' }); got = await wait(1);

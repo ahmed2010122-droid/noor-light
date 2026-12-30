@@ -62,13 +62,13 @@ const iceServers = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.googl
 if (process.env.TURN_URL) iceServers.push({ urls: process.env.TURN_URL.split(','), username: process.env.TURN_USERNAME, credential: process.env.TURN_PASSWORD });
 
 // ---- notifications on the phone ----
-let sendPush = null;
-if (process.env.FIREBASE_KEY) try { sendPush = openPush({ key: process.env.FIREBASE_KEY, api: process.env.FIREBASE_API }); } catch (e) { console.error('FIREBASE_KEY is not usable:', e.message); }
+let sendPush = null, pushError = '';
+if (process.env.FIREBASE_KEY) try { sendPush = openPush({ key: process.env.FIREBASE_KEY, api: process.env.FIREBASE_API }); } catch (e) { pushError = 'key'; console.error('FIREBASE_KEY is not usable:', e.message); }
 function push(user, { kind, name, ref, tag }) {
   if (!sendPush) return false;
   const list = db.all('SELECT d.token FROM devices d JOIN sessions s ON s.token=d.session WHERE d.user=? AND s.expires>?', user, Date.now());
   for (const { token } of list) sendPush(token, { kind, name, ref: String(ref), tag }, ['call', 'video', 'hangup'].includes(kind) ? 45 : 86400)
-    .then((ok) => { if (!ok) db.run('DELETE FROM devices WHERE token=?', token); }).catch((e) => console.error(e.message));
+    .then((ok) => { if (ok) pushError = ''; else db.run('DELETE FROM devices WHERE token=?', token); }).catch((e) => { pushError = e.message.slice(0, 200); console.error(e.message); });
   return list.length > 0;
 }
 const core = createCore(db, { iceServers, emit, push, dropMedia: (id) => { fs.rm(path.join(UPLOADS, id), { force: true }, () => {}); keep?.dropMedia(id).catch((e) => console.error('delete:', e.message)); } });
@@ -245,6 +245,14 @@ const auth = {
     const token = String(a.token ?? ''); if (!/^[\w:.-]{20,400}$/.test(token)) throw new AppError(400, 'طلب غير صحيح');
     db.run('INSERT OR REPLACE INTO devices(token,session,user) VALUES(?,?,?)', token, sha(cookieOf(req)), me);
   },
+  // A trial notification to my own phone, after ten seconds, so there is time to close the app.
+  pushTest(req, res, a, me) {
+    if (!me) throw new AppError(401, 'سجّل دخولك الأول'); limit('pushtest:' + me, 6, 600000);
+    if (!sendPush) return { state: 'off' };
+    if (!db.get('SELECT 1 x FROM devices WHERE user=?', me)) return { state: 'phone' };
+    setTimeout(() => push(me, { kind: 'test', name: 'نور لايت: الإشعارات شغالة', ref: 0, tag: 'test' }), Number(process.env.PUSH_TEST_MS) || 10000).unref();
+    return { state: 'sent' };
+  },
   logout(req, res) { const t = cookieOf(req); if (t) db.run('DELETE FROM sessions WHERE token=?', sha(t)); setCookie(req, res, '', 0); },
   async password(req, res, a, me) {
     await confirm(me, a.old);
@@ -353,6 +361,7 @@ const server = http.createServer(async (req, res) => {
       let out;
       try { out = core.call(name, me, args); } catch (e) { if (name === 'signal' && args.t === 'offer') callAnswered(args.user, args.id); throw e; } // nobody was reached, so nothing waits
       if (name === 'signal' && ['answer', 'busy', 'reject'].includes(args.t)) callAnswered(me, args.id);
+      if (name === 'stats') out.push = { set: !!process.env.FIREBASE_KEY, on: !!sendPush, phones: db.get('SELECT COUNT(DISTINCT user) n FROM devices').n, error: pushError === 'key' ? '' : pushError };
       if (name === 'stats' && keep) out.space = { used: await keep.used(), limit: keep.limit };
       if (name === 'me' && MAIL) out.mail = isPending(me) ? 'must' : contactOf(me).confirmed ? '' : 'add';
       return json(200, out);

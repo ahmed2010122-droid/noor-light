@@ -184,7 +184,7 @@ const screens = {
   async settings() {
     const [blocked, acc] = await Promise.all([call('blockedList'), backend.demo ? null : call('account')]);
     return { title: 'الإعدادات', html: `<div class="list">${me.admin ? '<button class="btn" data-a="stats">أرقام التطبيق</button><button class="btn soft" data-a="reports">مراجعة البلاغات</button>' : ''}
-      <h2>شكل التطبيق</h2><div class="tabs" role="group" aria-label="شكل التطبيق">${[['light', 'فاتح'], ['dark', 'ليلي']].map(([k, l]) => `<button data-a="theme" data-id="${k}" aria-pressed="${(document.documentElement.dataset.theme || 'light') === k}">${l}</button>`).join('')}</div>
+      ${window.NoorPhone ? '<button class="btn soft" data-a="pushTest">جرّب الإشعارات</button>' : ''}<h2>شكل التطبيق</h2><div class="tabs" role="group" aria-label="شكل التطبيق">${[['light', 'فاتح'], ['dark', 'ليلي']].map(([k, l]) => `<button data-a="theme" data-id="${k}" aria-pressed="${(document.documentElement.dataset.theme || 'light') === k}">${l}</button>`).join('')}</div>
       ${acc ? `<form class="card col" data-f="contact"><h2>بيانات الحساب</h2><p class="mute">الإيميل عشان ترجّع كلمة السر لو نسيتها، ورقم الجوال عشان تدخل بيه. الإيميل والرقم مش بيظهروا لحد من المستخدمين.</p>
         <label>الإيميل<input name="email" type="email" dir="ltr" maxlength="120" autocomplete="email" value="${esc(acc.email)}"></label>
         <label>رقم الجوال (اختياري)<input name="phone" type="tel" dir="ltr" maxlength="24" autocomplete="tel" value="${esc(acc.phone)}"></label>
@@ -203,6 +203,7 @@ const screens = {
       <div class="card col"><h2>كام واحد فتح التطبيق كل يوم</h2><ol class="bars">${s.days.map((d, i) => `<li aria-label="${day(d.at, { day: 'numeric', month: 'long' })}: ${num(d.n)}"><span>${d.n ? num(d.n) : ''}</span><i class="${i === 13 ? 'now' : ''}" style="height:${d.n ? Math.max(4, (d.n / top) * 110) : 2}px"></i><small>${i % 2 ? day(d.at, { day: 'numeric' }) : ''}</small></li>`).join('')}</ol>${s.since ? `<p class="mute">العدّ بدأ يوم ${day(s.since * 86400000, { day: 'numeric', month: 'long' })}.</p>` : ''}</div>
       <div class="card"><table class="facts"><thead><tr><td></td><th scope="col">النهارده</th><th scope="col">7 أيام</th></tr></thead><tbody>${row('حسابات جديدة', s.joined)}${row('منشورات', s.posts)}${row('تعليقات', s.comments)}${row('رسايل', s.messages)}</tbody></table></div>
       <div class="card col"><p class="row"><span class="grow">كل الحسابات</span><b>${num(s.users)}</b></p>${s.waiting ? `<p class="row"><span class="grow">سجّلوا ولسه مأكدوش الإيميل</span><b>${num(s.waiting)}</b></p>` : ''}
+      ${s.push ? `<p class="row"><span class="grow">إشعارات الجوال</span><b>${s.push.on ? 'شغالة' : s.push.set ? 'المفتاح مش مظبوط' : 'المفتاح مش موجود'}</b></p><p class="row"><span class="grow">ناس جوالها مسجل للإشعارات</span><b>${num(s.push.phones)}</b></p>${s.push.error ? `<p class="mute" dir="ltr" style="overflow-wrap:anywhere">${esc(s.push.error)}</p>` : ''}` : ''}
       ${s.space ? `<p class="row"><span class="grow">مساحة الصور والفيديوهات</span><b>${mb(s.space.used)} من ${mb(s.space.limit)} ميجا</b></p>` : ''}</div>
       <p class="mute">أعداد بس. مش بيظهر هنا مين عمل إيه ولا كلام الناس.</p></div>` };
   },
@@ -488,6 +489,11 @@ const H = {
     const k = await menu([el.dataset.mine ? ['del', 'حذف الرسالة'] : ['report', 'بلاغ عن الرسالة']]);
     if (k === 'report') await report('message', id);
     if (k === 'del' && await ask('تحذف الرسالة؟ هتتمسح من عندك ومن عند صاحبك.', 'حذف')) { await call('deleteMessage', { id }); await reload(); }
+  },
+  async pushTest() {
+    const { state } = await backend.auth('pushTest');
+    const say = { sent: ['اقفل التطبيق دلوقتي', 'اضغط زر الرئيسية بسرعة. هيوصلك إشعار بعد 10 ثواني. لو موصلش، راجع إذن الإشعارات والبطارية في إعدادات الجوال.'], phone: ['جوالك لسه متسجلش', 'اقفل التطبيق خالص وافتحه تاني، واستنى دقيقة، وجرّب. لو اتكررت، نزّل آخر نسخة.'], off: ['الإشعارات مش متفعّلة على السيرفر', 'المشرف محتاج يراجع مفتاح FIREBASE_KEY.'] }[state];
+    modal(`<div class="col"><h2>${say[0]}</h2><p>${say[1]}</p><form method="dialog"><button class="btn soft wide">تمام</button></form></div>`);
   },
   async restore(_, id) { if (await ask('ترجّع الحساب؟ صاحبه هيقدر يدخل تاني.', 'رجّعه')) { await call('restore', { user: id }); toast('الحساب رجع'); await reload(); } },
   invite() {

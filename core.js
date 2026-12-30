@@ -392,7 +392,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
         push(t === 'end' || t === 'missed' ? u.id : me, { kind: 'hangup', name: '', ref: 0, tag: 'call:' + (t === 'end' || t === 'missed' ? me : u.id) });
       }
       if (t === 'missed' || (t === 'offer' && !reached && !rung)) note(u.id, me, 'missed', me);
-      if (t === 'offer' && !reached && !rung) fail(409, 'صاحبك مش فاتح التطبيق دلوقتي. هيوصله إشعار إنك اتصلت');
+      if (t === 'offer' && !reached && !rung) fail(409, 'صاحبك قافل التطبيق، وجواله مش مسجل للإشعارات. خليه ينزّل آخر نسخة ويفتحها مرة. هيلاقي عنده إنك اتصلت');
     },
 
     // ---- notifications ----
