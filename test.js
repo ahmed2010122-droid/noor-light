@@ -381,6 +381,15 @@ test('searching for videos', async () => {
   assert.equal((await p.do('videos', { q: 'quota' })).state, 'full'); await p.no(400, 'videos', { q: 'a' }); assert.ok(!JSON.stringify(await boss.do('stats')).includes('AIza'));
 });
 
+test('removing a message from my own view', async () => {
+  const p = await join('hh1'), q = await join('hh2'), z = await join('hh3'); await befriend(p, q); await p.do('send', { user: q.id, text: 'one' }); await p.do('send', { user: q.id, text: 'two' });
+  const [m1, m2] = (await q.do('chat', { user: p.id })).messages; await z.no(404, 'hideMessage', { id: m2.id }); await q.do('hideMessage', { id: m2.id }); await q.do('hideMessage', { id: m2.id });
+  assert.deepEqual((await q.do('chat', { user: p.id })).messages.map((m) => m.text), ['one']); assert.equal((await q.do('chats'))[0].text, 'one'); assert.equal((await p.do('chat', { user: q.id })).messages.length, 2);
+  await q.do('hideMessage', { id: m1.id }); assert.equal((await q.do('chats')).length, 0); await p.do('deleteMessage', { id: m2.id }); await p.do('send', { user: q.id, text: 'three' }); assert.deepEqual((await q.do('chat', { user: p.id })).messages.map((m) => m.text), ['three']);
+  const r = await p.do('createRoom', { name: 'g', users: [q.id] }); await p.do('roomSend', { room: r.id, text: 'hi' }); const g = (await q.do('room', { id: r.id })).messages[0]; await z.no(404, 'hideRoomMessage', { id: g.id }); await q.do('hideRoomMessage', { id: g.id });
+  assert.equal((await q.do('room', { id: r.id })).messages.length, 0); assert.equal((await p.do('room', { id: r.id })).messages.length, 1);
+});
+
 test('news and stories by subject', async () => {
   const p = await join('tt1'), z = await join('tt2'); await p.no(400, 'createPost', { text: 'x', topic: 'politics' }); const x = await p.do('createPost', { text: 'goal', topic: 'sport', audience: 'public' }), y = await p.do('createPost', { text: 'mine', topic: 'sport', audience: 'friends' });
   assert.deepEqual((await z.do('topic', { topic: 'sport' })).map((i) => i.id), [x.id]); assert.deepEqual((await p.do('topic', { topic: 'sport' })).map((i) => i.id), [y.id, x.id]); assert.equal((await z.do('topic', { topic: 'art' })).length, 0); await z.no(400, 'topic', { topic: '' });

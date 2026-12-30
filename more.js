@@ -4,6 +4,8 @@ CREATE TABLE IF NOT EXISTS rooms(id INTEGER PRIMARY KEY, name TEXT NOT NULL, own
 CREATE TABLE IF NOT EXISTS room_members(room INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,user));
 CREATE INDEX IF NOT EXISTS room_members_user ON room_members(user);
 CREATE TABLE IF NOT EXISTS room_messages(id INTEGER PRIMARY KEY AUTOINCREMENT, room INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, text TEXT NOT NULL DEFAULT '', media TEXT, type TEXT NOT NULL DEFAULT '', secs INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS room_hidden(user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, message INTEGER NOT NULL REFERENCES room_messages(id) ON DELETE CASCADE, PRIMARY KEY(user,message)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS room_hidden_message ON room_hidden(message);
 CREATE INDEX IF NOT EXISTS room_messages_room ON room_messages(room);
 CREATE INDEX IF NOT EXISTS room_messages_media ON room_messages(media) WHERE media IS NOT NULL;
 CREATE TABLE IF NOT EXISTS poll_options(id INTEGER PRIMARY KEY, post INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE, text TEXT NOT NULL);
@@ -42,7 +44,7 @@ export function createMore({ db, tx, U, user, other, blocked, areFriends, note, 
     for (const id of ids) if (db.run('INSERT OR IGNORE INTO room_members(room,user,seen) VALUES(?,?,?)', r.id, id, last).changes) note(id, me, 'roomAdd', r.id);
     return ids.length;
   };
-  const roomSql = (me) => `x.gone=0 AND ${noBlock('x.user', me)}`;
+  const roomSql = (me) => `x.gone=0 AND x.id NOT IN (SELECT message FROM room_hidden WHERE user=${me}) AND ${noBlock('x.user', me)}`;
 
   // ---- events, items ----
   const eventSql = (me) => `SELECT e.*, u.name, u.avatar, (SELECT COUNT(*) FROM going g WHERE g.event=e.id AND g.answer='yes') AS coming, (SELECT answer FROM going g WHERE g.event=e.id AND g.user=${me}) AS answer
@@ -92,6 +94,7 @@ export function createMore({ db, tx, U, user, other, blocked, areFriends, note, 
       const name = `${user(me).name} في ${r.name}`;
       for (const p of people(r.id)) if (p.id !== me && !blocked(me, p.id)) { emit(p.id, 'message'); push(p.id, { kind: 'room', name, ref: r.id, tag: 'room:' + r.id }); }
     },
+    hideRoomMessage(me, { id }) { const m = db.get('SELECT id, room FROM room_messages WHERE id=? AND gone=0', int(id)) ?? gone(); room(me, m.room); db.run('INSERT OR IGNORE INTO room_hidden(user,message) VALUES(?,?)', me, m.id); },
     deleteRoomMessage(me, { id }) {
       const m = db.get('SELECT * FROM room_messages WHERE id=? AND user=? AND gone=0', int(id), me) ?? gone();
       if (db.get("SELECT 1 x FROM reports WHERE kind='room' AND ref=? AND done=0", m.id)) db.run('UPDATE room_messages SET gone=1 WHERE id=?', m.id);

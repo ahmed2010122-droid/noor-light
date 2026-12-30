@@ -134,7 +134,8 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
     async dropPerson(el, id) { if (await ask(`تشيل ${el.dataset.name} من الجروب؟`, 'شيله')) { await call('roomRemove', { id: Number(el.dataset.room), user: id }); await reload(); } },
     async leaveRoom(_, id) { if (await ask('تخرج؟ مش هتشوف الرسايل بعد كده.', 'اخرج')) { await call('roomRemove', { id }); toast('خرجت'); back(); back(); } },
     async roomMessageMenu(el, id) {
-      const k = await menu([el.dataset.mine ? ['del', 'حذف الرسالة'] : ['report', 'بلاغ عن الرسالة']]);
+      const k = await menu([el.dataset.mine && ['del', 'حذف من عند الكل'], ['hide', 'حذف من عندي بس'], !el.dataset.mine && ['report', 'بلاغ عن الرسالة']]);
+    if (k === 'hide' && await ask('تحذف الرسالة من عندك؟ هتفضل ظاهرة عند غيرك.', 'حذف')) { await call('hideRoomMessage', { id }); toast('الرسالة اتحذفت من عندك'); await reload(); }
       if (k === 'report') await report('room', id);
       if (k === 'del' && await ask('تحذف الرسالة؟ هتتمسح من عند الكل.', 'حذف')) { await call('deleteRoomMessage', { id }); await reload(); }
     },

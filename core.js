@@ -34,6 +34,8 @@ CREATE INDEX IF NOT EXISTS comments_post ON comments(post);
 CREATE TABLE IF NOT EXISTS stories(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, text TEXT NOT NULL DEFAULT '', media TEXT, bg INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS views(story INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(story,user));
 CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, a INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, b INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, text TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS hidden(user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE, PRIMARY KEY(user,message)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS hidden_message ON hidden(message);
 CREATE INDEX IF NOT EXISTS messages_ab ON messages(a,b);
 CREATE INDEX IF NOT EXISTS messages_ba ON messages(b,a);
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, actor INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, ref INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
@@ -354,7 +356,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
 
     // ---- private chat (friends only) ----
     chats: (me) => db.all(`SELECT ${U}, x.text, x.type, x.created, x.a=${me} AS mine, (SELECT COUNT(*) FROM messages n WHERE n.a=u.id AND n.b=${me} AND n.seen=0 AND n.gone=0) AS unread
-      FROM (SELECT CASE WHEN a=${me} THEN b ELSE a END AS who, MAX(id) AS last FROM messages WHERE (a=${me} OR b=${me}) AND gone=0 GROUP BY who) t
+      FROM (SELECT CASE WHEN a=${me} THEN b ELSE a END AS who, MAX(id) AS last FROM messages WHERE (a=${me} OR b=${me}) AND gone=0 AND id NOT IN (SELECT message FROM hidden WHERE user=${me}) GROUP BY who) t
       JOIN messages x ON x.id=t.last JOIN users u ON u.id=t.who
       WHERE u.banned=0 AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.a=u.id AND k.b=${me}) OR (k.a=${me} AND k.b=u.id)) ORDER BY x.id DESC`),
     chat(me, a) {
@@ -362,7 +364,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       const { changes } = db.get('SELECT COUNT(*) AS changes FROM messages WHERE a=? AND b=? AND seen=0', u.id, me);
       if (changes) { db.run('UPDATE messages SET seen=1 WHERE a=? AND b=?', u.id, me); emit(u.id, 'seen'); }
       return { user: u, canSend: areFriends(me, u.id),
-        messages: db.all('SELECT id, a=? AS mine, text, media, type, secs, created, seen FROM messages WHERE ((a=? AND b=?) OR (a=? AND b=?)) AND gone=0 AND id<? ORDER BY id DESC LIMIT 50', me, me, u.id, u.id, me, cursor(a.before)).reverse() };
+        messages: db.all(`SELECT id, a=? AS mine, text, media, type, secs, created, seen FROM messages WHERE ((a=? AND b=?) OR (a=? AND b=?)) AND gone=0 AND id NOT IN (SELECT message FROM hidden WHERE user=${me}) AND id<? ORDER BY id DESC LIMIT 50`, me, me, u.id, u.id, me, cursor(a.before)).reverse() };
     },
     send(me, a) {
       const u = other(me, a.user); if (!areFriends(me, u.id)) fail(403, 'الرسايل بين الأصحاب بس');
@@ -385,6 +387,8 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       emit(m.b, 'message');
     },
 
+    // Takes one message, mine or theirs, out of my own view only.
+    hideMessage(me, { id }) { const m = db.get('SELECT id FROM messages WHERE id=? AND (a=? OR b=?) AND gone=0', int(id), me, me) ?? gone(); db.run('INSERT OR IGNORE INTO hidden(user,message) VALUES(?,?)', me, m.id); },
     // ---- calls (friends only): passes set-up messages between the two phones ----
     ice: () => iceServers,
     signal(me, a) {

@@ -514,7 +514,8 @@ const H = {
   story: (_, id) => openStory(id),
   ring: (el, id) => (hush(), calls.start(peers.get(id), !!el.dataset.video)),
   async messageMenu(el, id) {
-    const k = await menu([el.dataset.mine ? ['del', 'حذف الرسالة'] : ['report', 'بلاغ عن الرسالة']]);
+    const k = await menu([el.dataset.mine && ['del', 'حذف من عند الكل'], ['hide', 'حذف من عندي بس'], !el.dataset.mine && ['report', 'بلاغ عن الرسالة']]);
+    if (k === 'hide' && await ask('تحذف الرسالة من عندك؟ هتفضل ظاهرة عند غيرك.', 'حذف')) { await call('hideMessage', { id }); toast('الرسالة اتحذفت من عندك'); await reload(); }
     if (k === 'report') await report('message', id);
     if (k === 'del' && await ask('تحذف الرسالة؟ هتتمسح من عندك ومن عند صاحبك.', 'حذف')) { await call('deleteMessage', { id }); await reload(); }
   },
