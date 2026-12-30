@@ -168,6 +168,12 @@ test('login is limited', async () => {
   assert.equal((await x.raw('login', JSON.stringify({ username: 'bbb', password: 'guess' }), { 'cf-connecting-ip': '203.0.113.9' })).status, 401);
 });
 
+test('download page', async () => {
+  assert.ok((await (await fetch(base + 'app')).text()).includes('noor-light.apk'));
+  const r = await fetch(base + 'noor-light.apk'); assert.equal(r.headers.get('content-type'), 'application/vnd.android.package-archive');
+  assert.equal(Buffer.from(await r.arrayBuffer()).toString('latin1', 0, 2), 'PK');
+});
+
 test('legal pages and backup', async () => {
   for (const f of ['privacy.html', 'terms.html']) { const t = await (await fetch(base + f)).text(); assert.ok(t.includes('&#60;b&#62;x') && t.includes('a@b.c') && !t.includes('{{')); }
   assert.ok(fs.readdirSync(path.join(dir, 'backup')).some((f) => /^noor-\d\.db$/.test(f)));

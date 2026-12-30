@@ -174,9 +174,10 @@ async function sendMedia(req, res, id) {
   if (req.method === 'HEAD') return res.end();
   await pipeline(fs.createReadStream(file, { start, end }), res).catch(() => {});
 }
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.apk': 'application/vnd.android.package-archive', '.webmanifest': 'application/manifest+json' };
 const files = new Map(fs.readdirSync(PUBLIC).map((f) => ['/' + f, path.join(PUBLIC, f)]));
 files.set('/', path.join(PUBLIC, 'index.html'));
+files.set('/app', path.join(PUBLIC, 'install.html')); // the short address people share
 // The privacy and terms pages carry the owner's name and contact from the settings.
 const html = (v) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const legal = new Map(['/privacy.html', '/terms.html'].map((u) => [u, fs.readFileSync(files.get(u), 'utf8')
@@ -219,6 +220,7 @@ const server = http.createServer(async (req, res) => {
     const file = files.get(url);
     if (!file) return res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('الصفحة مش موجودة');
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': file.endsWith('.woff2') ? 'public, max-age=31536000' : 'no-cache' });
+    if (req.method === 'HEAD') return res.end();
     fs.createReadStream(file).pipe(res);
   } catch (e) {
     if (!(e instanceof AppError)) console.error(new Date().toISOString(), url, e);
