@@ -1,4 +1,4 @@
-// Noor Light server. Needs Node 22.13 or newer and no other packages: `node server.js`
+// Noor Light server. Needs Node 22.13 or newer: `npm install`, then `node server.js`
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,13 +7,14 @@ import { promisify } from 'node:util';
 import { pipeline } from 'node:stream/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { openKeep } from './keep.js';
 import { SCHEMA, AppError, createCore, cleanUsername } from './core.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
 const DATA = path.resolve(process.env.DATA_DIR || path.join(here, 'data'));
 const ON_RENDER = process.env.RENDER === 'true';           // Render sets this by itself
-const TRIAL = ON_RENDER && !process.env.DATA_DIR;          // no lasting storage: everything is wiped on restart
+const TRIAL = ON_RENDER && !process.env.DATA_DIR && !process.env.DATABASE_URL;          // no lasting storage: everything is wiped on restart
 const PROXY = (process.env.TRUST_PROXY ?? (ON_RENDER ? '1' : '')) === '1';            // set to 1 behind a host that adds HTTPS for you
 const IP_HEADER = (process.env.IP_HEADER || (ON_RENDER ? 'cf-connecting-ip' : 'x-forwarded-for')).toLowerCase(); // where the host puts the visitor's address
 const ADMIN = (process.env.ADMIN_USERNAME || '').toLowerCase(); // this username becomes the moderator when it signs up
@@ -22,6 +23,13 @@ const MONTH = 30 * 86400000, MAX_IMAGE = 8 << 20, MAX_VIDEO = 40 << 20;
 fs.mkdirSync(UPLOADS, { recursive: true });
 
 // ---- database ----
+let keep = null;
+if (process.env.DATABASE_URL) {
+  // If the saved copy cannot be reached, stop. The host tries again, and nothing is lost.
+  // Takes the address alone, or the whole `psql '...'` line that Neon offers to copy.
+  try { keep = await openKeep({ url: process.env.DATABASE_URL.match(/postgres(?:ql)?:\/\/[^\s'"]+/)?.[0], dir: DATA, selfUrl: process.env.RENDER_EXTERNAL_URL }); }
+  catch (e) { console.error('Could not open DATABASE_URL:', e.code || '', e.message); process.exit(1); }
+}
 const sqlite = new DatabaseSync(path.join(DATA, 'noor.db'));
 sqlite.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;' + SCHEMA);
 const cache = new Map();
@@ -41,7 +49,8 @@ setInterval(() => { for (const set of live.values()) for (const res of set) res.
 const iceServers = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
 if (process.env.TURN_URL) iceServers.push({ urls: process.env.TURN_URL.split(','), username: process.env.TURN_USERNAME, credential: process.env.TURN_PASSWORD });
 
-const core = createCore(db, { iceServers, emit, dropMedia: (id) => fs.rm(path.join(UPLOADS, id), { force: true }, () => {}) });
+const core = createCore(db, { iceServers, emit, dropMedia: (id) => { fs.rm(path.join(UPLOADS, id), { force: true }, () => {}); keep?.dropMedia(id).catch((e) => console.error('delete:', e.message)); } });
+await keep?.attach(sqlite);
 
 // One database copy a day, kept for a week, in data/backup.
 const BACKUP = path.join(DATA, 'backup'); fs.mkdirSync(BACKUP, { recursive: true });
@@ -138,13 +147,20 @@ async function upload(req, me) {
   const data = await body(req, MAX_VIDEO), mime = sniff(data);
   if (!mime) throw new AppError(415, 'نوع الملف مش مدعوم');
   if (mime.startsWith('image/') && data.length > MAX_IMAGE) throw new AppError(413, 'الصورة أكبر من 8 ميجا');
+  if (keep && data.length > 15 << 20) throw new AppError(413, 'الفيديو أكبر من 15 ميجا');
+  if (keep && !(await keep.room(data.length))) throw new AppError(507, 'مساحة الصور والفيديوهات خلصت');
   const id = crypto.randomBytes(16).toString('hex');
+  await keep?.putMedia(id, data);
   await fs.promises.writeFile(path.join(UPLOADS, id), data);
   db.run('INSERT INTO media(id,user,mime,created) VALUES(?,?,?,?)', id, me, mime, Date.now());
   return { id };
 }
 async function sendMedia(req, res, id) {
   const m = db.get('SELECT mime FROM media WHERE id=?', id), file = path.join(UPLOADS, id);
+  if (m && keep && !fs.existsSync(file)) { // first request since this copy started
+    const body = await keep.getMedia(id);
+    if (body) { const part = file + '.' + crypto.randomBytes(4).toString('hex'); await fs.promises.writeFile(part, body); await fs.promises.rename(part, file); }
+  }
   const size = m && (await fs.promises.stat(file).catch(() => null))?.size;
   if (!size) return res.writeHead(404).end();
   const head = { 'Content-Type': m.mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=31536000, immutable' };
@@ -175,6 +191,7 @@ const server = http.createServer(async (req, res) => {
   const json = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
   try {
     if (url === '/health') return json(200, { ok: true });
+    if (url === '/handover' && req.method === 'POST' && keep) return json(await keep.handover(req.headers['x-handover']) ? 200 : 403, {});
     if (url.startsWith('/api/')) {
       const name = url.slice(5), me = whoIs(req);
       if (name === 'events' && req.method === 'GET') {
@@ -187,6 +204,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method !== 'POST') return json(405, { error: 'طلب غير صحيح' });
       // Another website cannot send this header without permission, so it cannot act as a signed-in person.
       if (req.headers['x-noor'] !== '1') return json(403, { error: 'طلب غير صحيح' });
+      if (keep?.frozen) throw new AppError(503, 'التطبيق بيتحدّث، جرّب بعد ثواني');
       if (name === 'upload') { if (!me) throw new AppError(401, 'سجّل دخولك الأول'); return json(200, await upload(req, me)); }
       if (me) limit('api:' + me, 600, 60000);
       let args; try { args = JSON.parse((await body(req, 100000)).toString() || '{}'); } catch (e) { if (e instanceof AppError) throw e; throw new AppError(400, 'طلب غير صحيح'); }
@@ -209,4 +227,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.listen(PORT, () => console.log(`Noor Light: http://localhost:${PORT}`));
-for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { sqlite.close(); process.exit(0); });
+for (const s of ['SIGINT', 'SIGTERM']) process.on(s, async () => {
+  setTimeout(() => process.exit(1), 20000).unref();
+  try { await keep?.close(); } catch (e) { console.error('last save:', e.message); }
+  sqlite.close(); process.exit(0);
+});
