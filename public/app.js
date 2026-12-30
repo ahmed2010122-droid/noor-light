@@ -6,7 +6,7 @@ const app = $('#app');
 const { call } = backend;
 let me = null, stack = [{ name: 'home' }], ticket = 0;
 const peers = new Map();
-const memo = { circle: 'all', tab: 'group', q: '', feed: new Map() };
+const memo = { circle: 'all', tab: 'group', q: '', find: '', sort: 'new', feed: new Map() };
 
 // Everything people typed goes through esc() before it joins the page.
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -19,6 +19,7 @@ const PATHS = {
   groups: '<circle cx="9" cy="8" r="4"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6M16 4.500a4 4 0 0 1 0 7M19 14.500c2 1 3 3 3 5.500"/>',
   chat: '<path d="M4 5h16v11H11l-5 4v-4H4z"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3-7 8-7s8 3 8 7"/>',
   lamp: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.500c.7.700 1 1.500 1 2.500h6c0-1 .3-1.800 1-2.500A6 6 0 0 0 12 3z"/>',
+  browse: '<circle cx="12" cy="12" r="9"/><path d="M15.500 8.500l-2 5-5 2 2-5z"/>',
   bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4"/>', search: '<circle cx="11" cy="11" r="6"/><path d="M16 16l5 5"/>',
   back: '<path d="M5 12h14M13 6l6 6-6 6"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.500"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
   photo: '<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M4 17l5-5 4 4 3-3 4 4"/><circle cx="15" cy="9.500" r="1"/>', send: '<path d="M20 4L3 11l7 3 3 7z"/>', plus: '<path d="M12 5v14M5 12h14"/>', gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
@@ -96,9 +97,9 @@ function card(p) {
     <div class="acts"><button data-a="like" data-id="${p.id}" aria-pressed="${!!p.liked}">${icon('lamp')}${p.liked ? 'نوّرتها' : 'نوّر'} ${num(p.likes)}</button>
     <button data-a="comments" data-id="${p.id}" aria-expanded="false">${icon('chat')}تعليق ${num(p.comments)}</button></div><div class="coms" hidden></div></article>`;
 }
-function posts(list, empty) {
+function posts(list, empty, more = true) {
   list.forEach((p) => memo.feed.set(p.id, p));
-  return list.length ? list.map(card).join('') + (list.length >= 15 ? `<button class="btn soft" data-a="older" data-before="${list.at(-1).id}">منشورات أقدم</button>` : '') : `<p class="empty">${empty}</p>`;
+  return list.length ? list.map(card).join('') + (more && list.length >= 15 ? `<button class="btn soft" data-a="older" data-before="${list.at(-1).id}">منشورات أقدم</button>` : '') : `<p class="empty">${empty}</p>`;
 }
 const composer = (space) => `<form class="card composer" data-f="post" ${space ? `data-space="${space}"` : ''}>
   <textarea name="text" rows="2" maxlength="3000" aria-label="منشور جديد" placeholder="بتفكر في إيه؟"></textarea><div class="pick"></div>
@@ -121,6 +122,9 @@ const screens = {
       ${st.map((s) => `<button class="${s.items.every((x) => x.seen) || s === mine ? 'seen' : ''}" data-a="story" data-id="${s.user}">${av(s, '', s.user)}<span>${s === mine ? 'قصتك' : esc(s.name)}</span></button>`).join('')}</div>
       <div class="list"><div class="tabs" role="group" aria-label="الدواير">${Object.entries({ all: 'الكل', ...CIRCLES }).map(([k, v]) => `<button data-a="circle" data-id="${k}" aria-pressed="${memo.circle === k}">${v}</button>`).join('')}</div>
       ${composer()}<div class="col" id="posts">${posts(feed, memo.circle === 'all' ? 'لسه مفيش منشورات. اكتب أول منشور، أو دوّر على أصحابك من علامة البحث.' : 'مفيش منشورات في الدايرة دي. افتح حساب أي صاحب ليك وحطه في الدايرة.')}</div></div>` };
+  },
+  async browse() {
+    return { root: true, title: 'تصفح', html: `<div class="list">${searchBox(memo.find, 'دوّر على ناس وجروبات ومنشورات')}<div class="col" id="results">${await results.browse(memo.find)}</div></div>` };
   },
   async reels() {
     const list = await call('reels'); list.forEach((p) => memo.feed.set(p.id, p));
@@ -190,11 +194,20 @@ const screens = {
 const joinLabel = (s) => s.kind === 'page' ? (s.status ? 'متابَعة' : 'متابعة') : s.status === 'ok' ? 'عضو' : s.status ? 'الطلب اتبعت' : 'انضم';
 const results = {
   spaces: async (q) => (await call('spaces', { kind: memo.tab, q })).map((s) => `<div class="card row"><button class="row grow" style="text-align:start" data-a="space" data-id="${s.id}">${av(s, 'mid')}<span class="grow"><b class="who">${esc(s.name)}</b><br><span class="mute">${esc(s.about || (s.private ? 'جروب خاص' : ''))}</span></span></button>${s.mine ? '<span class="mute">بتاعك</span>' : `<button class="btn ${s.status ? 'soft' : ''}" data-a="join" data-id="${s.id}">${joinLabel(s)}</button>`}</div>`).join('') || '<p class="empty">مفيش نتيجة. جرّب اسم تاني، أو اعمل واحد جديد.</p>',
+  async browse(q) {
+    const find = q.trim(), [people, groups, pages, list] = await Promise.all([call('people', { q }), call('spaces', { kind: 'group', q }), call('spaces', { kind: 'page', q }), call('browse', { q, sort: memo.sort })]);
+    const spaces = [...groups, ...pages].filter((s) => find || (!s.status && !s.mine)).sort((a, b) => b.members - a.members).slice(0, 12);
+    const strip = (title, cards) => cards.length ? `<h2>${title}</h2><div class="strip" tabindex="0" aria-label="${title}">${cards.join('')}</div>` : '';
+    return strip(find ? 'ناس' : 'ناس ممكن تعرفهم', people.slice(0, 15).map((u) => `<div class="card tile"><button data-a="profile" data-id="${u.id}">${av(u, 'mid')}<b>${esc(u.name)}</b><span class="mute">${u.mutual ? `أصحاب مشتركين: ${num(u.mutual)}` : `<bdi>@${esc(u.username)}</bdi>`}</span></button>${u.sent === 'ok' ? `<button class="btn soft" data-a="chat" data-id="${u.id}">رسالة</button>` : u.sent ? `<button class="btn soft" data-a="friend" data-id="${u.id}" data-act="remove">إلغاء الطلب</button>` : `<button class="btn" data-a="friend" data-id="${u.id}" data-act="add">${u.got ? 'اقبل' : 'إضافة'}</button>`}</div>`))
+      + strip('جروبات وصفحات', spaces.map((s) => `<div class="card tile"><button data-a="space" data-id="${s.id}">${av(s, 'mid')}<b>${esc(s.name)}</b><span class="mute">${s.kind === 'group' ? 'الأعضاء' : 'المتابعين'}: ${num(s.members)}</span></button>${s.mine ? '' : `<button class="btn ${s.status ? 'soft' : ''}" data-a="join" data-id="${s.id}">${joinLabel(s)}</button>`}</div>`))
+      + `<h2>منشورات للكل</h2><div class="tabs"><button data-a="sort" data-id="new" aria-pressed="${memo.sort === 'new'}">الأحدث</button><button data-a="sort" data-id="top" aria-pressed="${memo.sort === 'top'}">الأكثر تفاعلًا</button></div>`
+      + posts(list, find ? 'مفيش منشورات بالكلمة دي.' : memo.sort === 'top' ? 'مفيش منشورات عامة الأسبوع ده.' : 'لسه مفيش منشورات عامة. لما حد ينشر لـ«كل الناس»، المنشور هيظهر هنا.', memo.sort === 'new');
+  },
   search: async (q) => (await call('people', { q })).map((u) => person(u, relation({ ...u, relation: u.sent === 'ok' ? 'friend' : u.sent ? 'sent' : u.got ? 'got' : 'none' }))).join('') || '<p class="empty">مفيش حد بالاسم ده.</p>',
 };
 
 // ---- drawing ----
-const NAV = [['home', 'home', 'الرئيسية'], ['reels', 'reels', 'لمحات'], ['spaces', 'groups', 'جروبات'], ['chats', 'chat', 'محادثات'], ['profile', 'user', 'حسابي']];
+const NAV = [['home', 'home', 'الرئيسية'], ['browse', 'browse', 'تصفح'], ['reels', 'reels', 'لمحات'], ['spaces', 'groups', 'جروبات'], ['chats', 'chat', 'محادثات'], ['profile', 'user', 'حسابي']];
 const badge = (n) => n ? `<span class="dot">${num(Math.min(n, 99))}</span>` : '';
 function drawNav() {
   const cur = stack[0].name, el = $('#nav'); if (!el) return;
@@ -297,12 +310,13 @@ async function openStory(id) {
 // ---- actions ----
 const reload = () => draw({ keep: true });
 const H = {
-  nav(_, id) { stack = [{ name: id }]; memo.q = ''; return draw(); },
+  nav(_, id) { stack = [{ name: id }]; memo.q = memo.find = ''; return draw(); },
   back: () => { if (history.state?.d > 1) history.back(); else back(); },
   retry: () => draw(), restart: () => enter(), gate: (_, id) => gate(id),
   profile: (_, id) => go('profile', { id }), space: (_, id) => go('space', { id }), post: (_, id) => go('post', { id }), chat: (_, id) => go('chat', { id }),
   friends: () => go('friends'), search: () => go('search'), notes: () => go('notes'), settings: () => go('settings'), reports: () => go('reports'),
   circle(_, id) { memo.circle = id; return reload(); }, tab(_, id) { memo.tab = id; return reload(); },
+  sort(_, id) { memo.sort = id; return reload(); },
   async like(el, id) {
     const p = await call('like', { id }); memo.feed.set(id, p);
     el.setAttribute('aria-pressed', !!p.liked);
@@ -326,7 +340,7 @@ const H = {
   },
   async older(el) {
     const r = stack.at(-1), before = Number(el.dataset.before);
-    const list = r.name === 'home' ? await call('feed', { before, circle: memo.circle }) : (await call(r.name, { id: r.id ?? me.id, before })).posts;
+    const list = r.name === 'browse' ? await call('browse', { before, q: memo.find, sort: 'new' }) : r.name === 'home' ? await call('feed', { before, circle: memo.circle }) : (await call(r.name, { id: r.id ?? me.id, before })).posts;
     el.outerHTML = list.length ? posts(list, '') : '<p class="empty">وصلت للآخر.</p>';
   },
   unpick: (el) => preview(el.closest('form'), null),
@@ -408,7 +422,7 @@ document.addEventListener('submit', (e) => {
 let searching;
 document.addEventListener('input', (e) => {
   if (!e.target.matches('[data-search]')) return; clearTimeout(searching);
-  searching = setTimeout(() => guard(async () => { const q = e.target.value, name = stack.at(-1).name; if (name === 'spaces') memo.q = q; const html = await results[name](q); if (e.target.isConnected && e.target.value === q) $('#results').innerHTML = html; }), 250);
+  searching = setTimeout(() => guard(async () => { const q = e.target.value, name = stack.at(-1).name; if (name === 'spaces') memo.q = q; if (name === 'browse') memo.find = q; const html = await results[name](q); if (e.target.isConnected && e.target.value === q) $('#results').innerHTML = html; }), 250);
 });
 document.addEventListener('change', (e) => {
   const t = e.target;

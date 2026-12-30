@@ -114,3 +114,5 @@ dialog.call{width:100vw;max-width:640px;height:100dvh;max-height:100dvh;margin:0
 .callbar{position:absolute;inset:auto 0 0;display:flex;justify-content:center;align-items:center;gap:12px;padding:18px 12px calc(26px + env(safe-area-inset-bottom));background:var(--night)}
 .callbar .btn{min-height:54px;min-width:104px}.callbar .ico{width:54px;height:54px;background:var(--mid);color:#fff}.callbar .ico[aria-pressed=true]{background:#fff;color:var(--ink)}.callbar [hidden]{display:none}
 .callbar .bad svg{transform:rotate(135deg)}
+.strip{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:2px 14px}.tile{flex:none;width:148px;display:flex;flex-direction:column;gap:10px;text-align:center}.tile>button:first-child{display:flex;flex-direction:column;align-items:center;gap:6px;flex:1}.tile b{font-weight:600;font-size:15px;line-height:1.4;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.tile .mute{max-width:100%;overflow:hidden;text-overflow:ellipsis}.tile .btn{padding:0 8px}
+#top h1{line-height:1.7}.tile b{line-height:1.6}

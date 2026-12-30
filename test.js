@@ -78,6 +78,16 @@ test('private groups and pages', async () => {
   await b.do('joinSpace', { id: page.id }); await b.no(403, 'createPost', { text: 'x', space: page.id });
 });
 
+test('browse shows only what is open to everyone', async () => {
+  const mk = async (t, x) => (await a.do('createPost', { text: 'تصفح ' + t, ...x })).id;
+  const pub = await mk('عام', { audience: 'public' }), fr = await mk('أصحاب', { audience: 'friends' });
+  const priv = await a.do('createSpace', { kind: 'group', name: 'مقفول', private: true }), open = await a.do('createSpace', { kind: 'group', name: 'مفتوح' });
+  const inPriv = await mk('جوه', { space: priv.id }), inOpen = await mk('بره', { space: open.id });
+  for (const who of [a, b, c]) for (const sort of ['new', 'top']) { const ids = (await who.do('browse', { q: 'تصفح', sort })).map((p) => p.id); assert.ok(ids.includes(pub) && ids.includes(inOpen)); assert.ok(!ids.includes(fr) && !ids.includes(inPriv)); }
+  await b.do('like', { id: pub }); assert.equal((await c.do('browse', { q: 'تصفح', sort: 'top' }))[0].id, pub);
+  assert.deepEqual(await c.do('browse', { q: "%' OR 1=1 --" }), []); await c.no(400, 'browse', { sort: 'x' });
+});
+
 test('chat', async () => {
   await c.no(403, 'send', { user: b.id, text: 'hi' });
   await a.do('send', { user: b.id, text: 'أهلا' });

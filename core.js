@@ -91,13 +91,13 @@ export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Da
     AND (p.user=${me}
       OR (p.space IS NOT NULL AND (s.private=0 OR EXISTS(SELECT 1 FROM members m WHERE m.space=p.space AND m.user=${me} AND m.status='ok')))
       OR (p.space IS NULL AND (p.audience='public' OR EXISTS(SELECT 1 FROM friends f WHERE f.a=p.user AND f.b=${me} AND f.status='ok' AND (p.audience='friends' OR f.circle=p.audience))))))`;
-  const posts = (me, where, args = [], limit = PAGE) => db.all(`SELECT p.id, p.user, p.space, p.kind, p.text, p.media, p.audience, p.created,
+  const posts = (me, where, args = [], limit = PAGE, order = 'p.id DESC') => db.all(`SELECT p.id, p.user, p.space, p.kind, p.text, p.media, p.audience, p.created,
       u.name, u.username, u.avatar, s.name AS spaceName, s.kind AS spaceKind, s.owner AS spaceOwner,
       (SELECT COUNT(*) FROM likes l WHERE l.post=p.id) AS likes,
       EXISTS(SELECT 1 FROM likes l WHERE l.post=p.id AND l.user=${me}) AS liked,
       (SELECT COUNT(*) FROM comments c WHERE c.post=p.id) AS comments
     FROM posts p JOIN users u ON u.id=p.user LEFT JOIN spaces s ON s.id=p.space
-    WHERE ${visible(me)} AND ${where} ORDER BY p.id DESC LIMIT ${limit}`, ...args);
+    WHERE ${visible(me)} AND ${where} ORDER BY ${order} LIMIT ${limit}`, ...args);
   const post = (me, id) => posts(me, 'p.id=?', [int(id)])[0] ?? gone();
 
   const member = (space, me) => db.get('SELECT status FROM members WHERE space=? AND user=?', space, me)?.status ?? null;
@@ -126,6 +126,12 @@ export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Da
         ? `(p.space IS NULL OR EXISTS(SELECT 1 FROM members m WHERE m.space=p.space AND m.user=${me} AND m.status='ok'))`
         : `p.space IS NULL AND (EXISTS(SELECT 1 FROM friends f WHERE f.a=${me} AND f.b=p.user AND f.status='ok' AND f.circle='${circle}') OR (p.user=${me} AND p.audience='${circle}'))`;
       return posts(me, `p.kind='post' AND p.id<? AND ${where}`, [cursor(before)]);
+    },
+    // Browse: what everyone may see, newest first or most active this week, with search.
+    browse(me, { q, before, sort = 'new' }) {
+      const open = `p.kind='post' AND (p.space IS NOT NULL OR p.audience='public') AND (s.private IS NULL OR s.private=0) AND (p.text LIKE ? ESCAPE '\\' OR u.name LIKE ? ESCAPE '\\')`;
+      return oneOf(sort, ['new', 'top']) === 'new' ? posts(me, `${open} AND p.id<?`, [like(q), like(q), cursor(before)])
+        : posts(me, `${open} AND p.created>?`, [like(q), like(q), now() - 7 * DAY], PAGE, '(likes + 2 * comments) DESC, p.id DESC');
     },
     reels: (me, { before }) => posts(me, "p.kind='reel' AND p.id<?", [cursor(before)], 8),
     post: (me, { id }) => post(me, id),
@@ -252,11 +258,12 @@ export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Da
 
     // ---- people ----
     people(me, { q }) {
-      return db.all(`SELECT ${U}, (SELECT status FROM friends f WHERE f.a=${me} AND f.b=u.id) AS sent, (SELECT status FROM friends f WHERE f.a=u.id AND f.b=${me}) AS got
+      return db.all(`SELECT ${U}, (SELECT status FROM friends f WHERE f.a=${me} AND f.b=u.id) AS sent, (SELECT status FROM friends f WHERE f.a=u.id AND f.b=${me}) AS got,
+          (SELECT COUNT(*) FROM friends x JOIN friends y ON y.a=x.b AND y.b=u.id AND y.status='ok' WHERE x.a=${me} AND x.status='ok') AS mutual
         FROM users u WHERE u.id<>${me} AND u.banned=0 AND (u.name LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\')
           AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.a=u.id AND k.b=${me}) OR (k.a=${me} AND k.b=u.id))
           ${String(q ?? '').trim() ? '' : `AND NOT EXISTS(SELECT 1 FROM friends f WHERE f.a=${me} AND f.b=u.id AND f.status='ok')`}
-        ORDER BY got IS NULL, u.id DESC LIMIT 40`, like(q), like(q));
+        ORDER BY got IS NULL, mutual DESC, u.id DESC LIMIT 40`, like(q), like(q));
     },
     friends: (me) => db.all(`SELECT ${U}, f.circle FROM friends f JOIN users u ON u.id=f.b WHERE f.a=? AND f.status='ok' AND u.banned=0 ORDER BY u.name`, me),
     requests: (me) => db.all(`SELECT ${U} FROM friends f JOIN users u ON u.id=f.a WHERE f.b=? AND f.status='pending' AND u.banned=0`, me),
