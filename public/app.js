@@ -206,6 +206,7 @@ const screens = {
       <div class="card col"><p class="row"><span class="grow">كل الحسابات</span><b>${num(s.users)}</b></p>${s.waiting ? `<p class="row"><span class="grow">سجّلوا ولسه مأكدوش الإيميل</span><b>${num(s.waiting)}</b></p>` : ''}
       ${s.push ? `<p class="row"><span class="grow">إشعارات الجوال</span><b>${s.push.on ? 'شغالة' : s.push.set ? 'المفتاح مش مظبوط' : 'المفتاح مش موجود'}</b></p><p class="row"><span class="grow">ناس جوالها مسجل للإشعارات</span><b>${num(s.push.phones)}</b></p>${s.push.error ? `<p class="mute" dir="auto" style="overflow-wrap:anywhere">${esc(s.push.error)}</p>` : ''}` : ''}
       ${s.space ? `<p class="row"><span class="grow">مساحة الصور والفيديوهات</span><b>${mb(s.space.used)} من ${mb(s.space.limit)} ميجا</b></p>` : ''}</div>
+      ${s.push ? `<form class="card col" data-f="pushKey"><h2>${s.push.on ? 'تغيير مفتاح الإشعارات' : 'شغّل الإشعارات والرنة'}</h2><p class="mute">اختار ملف المفتاح اللي نزل من Firebase (اسمه بينتهي بـ json). الملف سري: متبعتوش لحد.</p><label>ملف المفتاح<input name="file" type="file" required></label><label>كلمة السر بتاعتك في نور لايت<input name="password" type="password" dir="ltr" autocomplete="current-password" required></label><button class="btn">ارفع المفتاح</button></form>` : ''}
       <p class="mute">أعداد بس. مش بيظهر هنا مين عمل إيه ولا كلام الناس.</p></div>` };
   },
   async reports() {
@@ -511,7 +512,7 @@ const H = {
   },
   async pushTest() {
     const { state } = await backend.auth('pushTest');
-    const say = { sent: ['اقفل التطبيق دلوقتي', 'اضغط زر الرئيسية بسرعة. هيوصلك إشعار بعد 10 ثواني. لو موصلش، راجع إذن الإشعارات والبطارية في إعدادات الجوال.'], phone: ['جوالك لسه متسجلش', 'اقفل التطبيق خالص وافتحه تاني، واستنى دقيقة، وجرّب. لو اتكررت، نزّل آخر نسخة.'], off: ['الإشعارات مش متفعّلة على السيرفر', 'المشرف محتاج يراجع مفتاح FIREBASE_KEY.'] }[state];
+    const say = { sent: ['اقفل التطبيق دلوقتي', 'اضغط زر الرئيسية بسرعة. هيوصلك إشعار بعد 10 ثواني. لو موصلش، راجع إذن الإشعارات والبطارية في إعدادات الجوال.'], phone: ['جوالك لسه متسجلش', 'اقفل التطبيق خالص وافتحه تاني، واستنى دقيقة، وجرّب. لو اتكررت، نزّل آخر نسخة.'], off: ['الإشعارات مش متفعّلة', 'المشرف محتاج يرفع مفتاح الإشعارات من صفحة أرقام التطبيق.'] }[state];
     modal(`<div class="col"><h2>${say[0]}</h2><p>${say[1]}</p><form method="dialog"><button class="btn soft wide">تمام</button></form></div>`);
   },
   async restore(_, id) { if (await ask('ترجّع الحساب؟ صاحبه هيقدر يدخل تاني.', 'رجّعه')) { await call('restore', { user: id }); toast('الحساب رجع'); await reload(); } },
@@ -555,6 +556,7 @@ const F = {
   async signup(f, v) { memo.mail = said(await backend.auth('signup', v)); await enter(); },
   async contact(f, v) { const r = await backend.auth('contact', v); memo.mail = said(r); toast('البيانات اتحفظت'); await (me.mail === 'must' ? enter() : reload()); },
   async confirm(f, v) { await backend.auth('confirmEmail', v); memo.mail = ''; toast('الإيميل اتأكد'); if (me.mail === 'must') await enter(); else { me.mail = ''; await reload(); } },
+  async pushKey(f) { const file = f.elements.file.files[0]; if (!file || file.size > 20000) throw new Error('ده مش ملف المفتاح. اختار الملف اللي نزل من Firebase'); await backend.auth('pushKey', { key: await file.text(), password: f.elements.password.value }); toast('الإشعارات اشتغلت ✓'); await reload(); },
   async forgot(f, v) { await backend.auth('forgot', v); gate('reset', v.login); },
   async reset(f, v) { await backend.auth('reset', { ...v, login: f.dataset.login }); await enter(); toast('كلمة السر اتغيرت'); },
   async password(f, v) { await backend.auth('password', v); phoneReady(); f.reset(); toast('كلمة السر اتغيرت'); },

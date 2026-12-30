@@ -28,7 +28,7 @@ export function openPush({ key, api }) {
     return access;
   };
   /** Sends to one phone. Returns false when that phone no longer has the app. */
-  return async function send(token, data, seconds) {
+  const send = async (token, data, seconds) => {
     const res = await fetch(sendUrl, { method: 'POST', signal: AbortSignal.timeout(10000), headers: { Authorization: 'Bearer ' + await pass(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: { token, data, android: { priority: 'HIGH', ttl: seconds + 's' } } }) });
     if (res.ok) return true;
@@ -37,4 +37,6 @@ export function openPush({ key, api }) {
     if (res.status === 401) until = 0;
     throw new Error(`push ${res.status}: ${text.slice(0, 200)}`);
   };
+  send.check = pass; // asks Google whether it accepts the key
+  return send;
 }

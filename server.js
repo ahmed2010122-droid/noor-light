@@ -63,7 +63,9 @@ if (process.env.TURN_URL) iceServers.push({ urls: process.env.TURN_URL.split(','
 
 // ---- notifications on the phone ----
 let sendPush = null, pushError = '';
-if (process.env.FIREBASE_KEY) try { sendPush = openPush({ key: process.env.FIREBASE_KEY, api: process.env.FIREBASE_API }); } catch (e) { pushError = e.message; console.error('FIREBASE_KEY is not usable:', e.message); }
+// The key the admin sent from the app wins over the one in the settings of the host.
+const pushKeys = () => [db.get("SELECT value FROM config WHERE name='firebase'")?.value, process.env.FIREBASE_KEY].filter(Boolean);
+for (const key of pushKeys()) try { sendPush = openPush({ key, api: process.env.FIREBASE_API }); pushError = ''; break; } catch (e) { pushError = e.message; console.error('The notification key is not usable:', e.message); }
 function push(user, { kind, name, ref, tag }) {
   if (!sendPush) return false;
   const list = db.all('SELECT d.token FROM devices d JOIN sessions s ON s.token=d.session WHERE d.user=? AND s.expires>?', user, Date.now());
@@ -245,6 +247,14 @@ const auth = {
     const token = String(a.token ?? ''); if (!/^[\w:.-]{20,400}$/.test(token)) throw new AppError(400, 'طلب غير صحيح');
     db.run('INSERT OR REPLACE INTO devices(token,session,user) VALUES(?,?,?)', token, sha(cookieOf(req)), me);
   },
+  // The admin hands over the Firebase key file. It is checked with Google, kept, and never shown again.
+  async pushKey(req, res, a, me) {
+    if (!me || !db.get('SELECT admin FROM users WHERE id=?', me)?.admin) throw new AppError(403, 'ده للمشرف بس');
+    limit('pushkey:' + me, 10, 600000); await confirm(me, a.password);
+    let next; try { next = openPush({ key: String(a.key ?? '').slice(0, 20000), api: process.env.FIREBASE_API }); } catch (e) { throw new AppError(400, e.message); }
+    try { await next.check(); } catch (e) { console.error(e.message); throw new AppError(400, /sign-in 4/.test(e.message) ? 'جوجل رفض المفتاح ده. اعمل مفتاح جديد من Firebase وارفعه' : 'مقدرناش نوصل لجوجل. جرّب بعد دقيقة'); }
+    db.run("INSERT OR REPLACE INTO config(name,value) VALUES('firebase',?)", String(a.key)); sendPush = next; pushError = '';
+  },
   // A trial notification to my own phone, after ten seconds, so there is time to close the app.
   pushTest(req, res, a, me) {
     if (!me) throw new AppError(401, 'سجّل دخولك الأول'); limit('pushtest:' + me, 6, 600000);
@@ -361,7 +371,7 @@ const server = http.createServer(async (req, res) => {
       let out;
       try { out = core.call(name, me, args); } catch (e) { if (name === 'signal' && args.t === 'offer') callAnswered(args.user, args.id); throw e; } // nobody was reached, so nothing waits
       if (name === 'signal' && ['answer', 'busy', 'reject'].includes(args.t)) callAnswered(me, args.id);
-      if (name === 'stats') out.push = { set: !!process.env.FIREBASE_KEY, on: !!sendPush, phones: db.get('SELECT COUNT(DISTINCT user) n FROM devices').n, error: pushError };
+      if (name === 'stats') out.push = { set: pushKeys().length > 0, on: !!sendPush, phones: db.get('SELECT COUNT(DISTINCT user) n FROM devices').n, error: pushError };
       if (name === 'stats' && keep) out.space = { used: await keep.used(), limit: keep.limit };
       if (name === 'me' && MAIL) out.mail = isPending(me) ? 'must' : contactOf(me).confirmed ? '' : 'add';
       return json(200, out);
