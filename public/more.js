@@ -38,8 +38,8 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
   const CHANNELS = {
     news: [['اليوم السابع', 'آخر أخبار مصر بالفيديو', 'UCbnJMCY2WSvvGdqWrOjo8oQ'], ['ON', 'آخر فيديوهات القناة', 'UCpuCos88YFmYxjHamHhEJhA']],
     sport: [['ON Sport', 'أهداف وملخصات ومباريات الدوري المصري', 'UCo2TvjBHS1BtyIkeGGTMe6w'], ['النادي الأهلي', 'القناة الرسمية', 'UCA86pBGxVPZGrTeTecOtjew'], ['قناة الزمالك', 'القناة الرسمية', 'UCeFU0ebL1MK2KlBFniRs6Iw']],
-    film: [['روتانا سينما', 'مشاهد ولقاءات من أفلام مصرية', 'UC39t9YJ_RzgKmmAkq19lhYw'], ['روتانا كوميدي', 'مشاهد كوميدية', 'UCV1wDrghZcIGo6CuMUSCu2w']],
-    art: [['ON', 'برامج ولقاءات فنانين', 'UCpuCos88YFmYxjHamHhEJhA'], ['روتانا سينما', 'لقاءات ومشاهد', 'UC39t9YJ_RzgKmmAkq19lhYw']],
+    film: [['روتانا كوميدي', 'مشاهد من أفلام كوميدية', 'UCV1wDrghZcIGo6CuMUSCu2w']],
+    art: [['ON', 'برامج ولقاءات فنانين', 'UCpuCos88YFmYxjHamHhEJhA']],
     money: [['الشرق بلومبرغ', 'أخبار الاقتصاد والأسواق', 'UCxjpGbfoLy6oodYdiyzQE4g']],
   };
   const watch = (list) => list.map(([name, about, id]) => `<button class="chan" data-a="play" data-id="${id}" data-name="${name}"><span class="go" aria-hidden="true">${icon('play')}</span><span class="grow"><b>${name}</b><br><span class="mute">${about}</span></span></button>`).join('');
