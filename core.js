@@ -40,15 +40,17 @@ CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY, user INTEGER NOT NULL
 
 // Columns added after the first release. Runs at every start and only adds what is missing.
 export function migrate(db) {
-  for (const [table, column, type] of [['messages', 'media', 'TEXT'], ['messages', 'type', "TEXT NOT NULL DEFAULT ''"], ['messages', 'secs', 'INTEGER NOT NULL DEFAULT 0'], ['messages', 'gone', 'INTEGER NOT NULL DEFAULT 0'], ['likes', 'kind', "TEXT NOT NULL DEFAULT 'light'"], ['posts', 'poll', 'INTEGER NOT NULL DEFAULT 0'], ['posts', 'question', 'INTEGER'], ['users', 'birth', "TEXT NOT NULL DEFAULT ''"], ['comments', 'parent', 'INTEGER REFERENCES comments(id) ON DELETE CASCADE']])
+  for (const [table, column, type] of [['messages', 'media', 'TEXT'], ['messages', 'type', "TEXT NOT NULL DEFAULT ''"], ['messages', 'secs', 'INTEGER NOT NULL DEFAULT 0'], ['messages', 'gone', 'INTEGER NOT NULL DEFAULT 0'], ['likes', 'kind', "TEXT NOT NULL DEFAULT 'light'"], ['posts', 'poll', 'INTEGER NOT NULL DEFAULT 0'], ['posts', 'question', 'INTEGER'], ['posts', 'topic', "TEXT NOT NULL DEFAULT ''"], ['users', 'birth', "TEXT NOT NULL DEFAULT ''"], ['comments', 'parent', 'INTEGER REFERENCES comments(id) ON DELETE CASCADE']])
     if (!db.get('SELECT 1 x FROM pragma_table_info(?) WHERE name=?', table, column)) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   db.run('CREATE INDEX IF NOT EXISTS messages_media ON messages(media) WHERE media IS NOT NULL');
+  db.run("CREATE INDEX IF NOT EXISTS posts_topic ON posts(topic) WHERE topic<>''");
   db.run('CREATE INDEX IF NOT EXISTS posts_question ON posts(question) WHERE question IS NOT NULL');
   db.run('CREATE INDEX IF NOT EXISTS comments_parent ON comments(parent) WHERE parent IS NOT NULL');
 }
 
 const DAY = 86400000, PAGE = 15;
 const dayOf = (t) => Math.floor((t + 3 * 3600000) / DAY); // days change at midnight in Riyadh
+const TOPICS = ['art', 'sport', 'money', 'story'];
 const REACTIONS = ['light', 'love', 'laugh', 'wow', 'sad'];
 const CIRCLES = ['uni', 'work', 'hobby'];
 
@@ -111,7 +113,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     AND (p.user=${me}
       OR (p.space IS NOT NULL AND (s.private=0 OR EXISTS(SELECT 1 FROM members m WHERE m.space=p.space AND m.user=${me} AND m.status='ok')))
       OR (p.space IS NULL AND (p.audience='public' OR EXISTS(SELECT 1 FROM friends f WHERE f.a=p.user AND f.b=${me} AND f.status='ok' AND (p.audience='friends' OR f.circle=p.audience))))))`;
-  const posts = (me, where, args = [], limit = PAGE, order = 'p.id DESC') => more.withPolls(me, db.all(`SELECT p.id, p.user, p.space, p.kind, p.text, p.media, p.poll, p.question, p.audience, p.created,
+  const posts = (me, where, args = [], limit = PAGE, order = 'p.id DESC') => more.withPolls(me, db.all(`SELECT p.id, p.user, p.space, p.kind, p.text, p.media, p.poll, p.question, p.topic, p.audience, p.created,
       u.name, u.username, u.avatar, s.name AS spaceName, s.kind AS spaceKind, s.owner AS spaceOwner,
       (SELECT COUNT(*) FROM likes l WHERE l.post=p.id) AS likes,
       (SELECT l.kind FROM likes l WHERE l.post=p.id AND l.user=${me}) AS liked,
@@ -156,11 +158,14 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       return oneOf(sort, ['new', 'top']) === 'new' ? posts(me, `${open} AND p.id<?`, [like(q), like(q), cursor(before)])
         : posts(me, `${open} AND p.created>?`, [like(q), like(q), now() - 7 * DAY], PAGE, '(likes + 2 * comments) DESC, p.id DESC');
     },
+    // News and stories: what people share under a subject.
+    topic: (me, { topic, before }) => posts(me, 'p.topic=? AND p.id<?', [oneOf(topic, TOPICS), cursor(before)]),
     reels: (me, { before }) => posts(me, "p.kind='reel' AND p.id<?", [cursor(before)], 8),
     post: (me, { id }) => post(me, id),
     createPost(me, a) {
       const kind = oneOf(a.kind ?? 'post', ['post', 'reel']);
       const audience = oneOf(a.audience ?? 'friends', ['public', 'friends', ...CIRCLES]);
+      const topic = a.topic ? oneOf(a.topic, TOPICS) : '';
       const options = a.poll ? more.pollOptions(a.poll) : null, question = a.question ? dayOf(now()) : null;
       const body = text(a.text, 3000, options ? 'السؤال' : 'المنشور', kind === 'post' && (!a.media || !!options || !!question));
       if (question && db.get('SELECT 1 x FROM posts WHERE user=? AND question=?', me, question)) fail(400, 'جاوبت على سؤال النهارده');
@@ -174,6 +179,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       return tx(() => {
         const media = claim(me, a.media, kind === 'reel' ? 'video' : 'image');
         const { id } = db.get('INSERT INTO posts(user,space,kind,text,media,audience,created) VALUES(?,?,?,?,?,?,?) RETURNING id', me, space, kind, body, media, audience, now());
+        if (topic) db.run('UPDATE posts SET topic=? WHERE id=?', topic, id);
         if (options) more.addPoll(id, options);
         if (question) db.run('UPDATE posts SET question=? WHERE id=?', question, id);
         return post(me, id);

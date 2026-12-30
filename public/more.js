@@ -1,3 +1,5 @@
+import { STORIES } from './stories.js';
+
 // Screens for group chats, polls, the question of the day, birthdays, events and the market.
 export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask, menu, toast, go, reload, back, me, posts, person, chatBar, msgRow, searchBox, report, uploadPick, photoButton, $, memo }) {
   const digits = (v) => String(v ?? '').replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x6f0);
@@ -21,12 +23,22 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
     + t.events.map((e) => `<button class="card" data-a="event" data-id="${e.id}" style="text-align:start"><b>📅 ${esc(e.title)}</b><br><span class="mute">${when(e.at)}، ${esc(e.place)}</span></button>`).join('')
     + `<div class="card col quest"><h2>💡 سؤال اليوم</h2><p class="big">${esc(t.question)}</p>${t.answered ? '' : `<form class="col" data-f="answer"><input name="text" maxlength="500" autocomplete="off" placeholder="إجابتك" aria-label="إجابتك" required><div class="row"><select name="audience" class="grow" aria-label="مين يشوف إجابتك"><option value="friends">أصحابي</option><option value="public">كل الناس</option></select><button class="btn">جاوب</button></div></form>`}
       <button class="btn soft" data-a="answers">${t.answers ? `شوف الإجابات (${num(t.answers)})` : 'لسه مفيش إجابات'}</button></div>`;
-  const shortcuts = '<div class="row"><button class="btn soft grow" data-a="market">🛒 بيع وشراء</button><button class="btn soft grow" data-a="events">📅 مناسبات</button></div>';
+  const shortcuts = '<button class="btn" data-a="news">📰 أخبار وقصص</button><div class="row"><button class="btn soft grow" data-a="market">🛒 بيع وشراء</button><button class="btn soft grow" data-a="events">📅 مناسبات</button></div>';
   const birthFields = (b) => `<fieldset class="row"><legend>عيد ميلادك (اختياري، بيظهر لأصحابك من غير السنة)</legend><select name="day" aria-label="اليوم"><option value="">اليوم</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${b && +b.slice(3) === i + 1 ? 'selected' : ''}>${num(i + 1)}</option>`).join('')}</select><select name="month" aria-label="الشهر"><option value="">الشهر</option>${MONTHS.map((m, i) => `<option value="${i + 1}" ${b && +b.slice(0, 2) === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></fieldset>`;
   const birthValue = (v) => { if (!v.day && !v.month) return ''; if (!v.day || !v.month) throw new Error('اختار اليوم والشهر'); return String(v.month).padStart(2, '0') + '-' + String(v.day).padStart(2, '0'); };
   const tile = (i) => `<button class="card goods" data-a="item" data-id="${i.id}">${i.media ? `<img src="${esc(media(i.media))}" alt="" loading="lazy">` : `<span class="noimg">${icon('photo')}</span>`}<b>${price(i)}</b><span>${esc(i.title)}</span><small class="mute">${esc(i.city)}${i.sold ? '، اتباع' : ''}</small></button>`;
   const SAFE = '<p class="mute">قابل البايع في مكان عام، وعاين الحاجة قبل ما تدفع. متحوّلش فلوس مقدمًا، ومتديش حد كود أو بيانات بطاقة.</p>';
 
+  const TOPICS = { sport: 'رياضة', art: 'فن', money: 'اقتصاد', story: 'قصص' };
+  // Links only. The news itself stays on the site that wrote it.
+  const SITES = {
+    sport: [['في الجول', 'https://www.filgoal.com/'], ['مباريات اليوم', 'https://www.filgoal.com/matches'], ['يلا كورة', 'https://www.yallakora.com/']],
+    art: [['الشروق: فن', 'https://www.shorouknews.com/art'], ['بوابة الأهرام', 'https://gate.ahram.org.eg/']],
+    money: [['الشروق: مال وأعمال', 'https://www.shorouknews.com/Economy'], ['بوابة الأهرام', 'https://gate.ahram.org.eg/']],
+  };
+  const HINTS = { sport: 'رأيك في ماتش، أو لينك خبر', art: 'فيلم أو أغنية أو لينك خبر', money: 'سؤال أو معلومة أو لينك خبر', story: 'احكي قصة حصلتلك' };
+  const storyOfDay = () => STORIES[Math.floor((Date.now() + 10800000) / 86400000) % STORIES.length];
+  const tag = (p) => TOPICS[p.topic] ? `، ${TOPICS[p.topic]}` : '';
   const results = {
     async market(q, before) {
       const list = await call('items', { q, before, mine: memo.mine });
@@ -35,6 +47,13 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
   };
 
   const screens = {
+    async news() {
+      const t = memo.topic ??= 'sport', list = await call('topic', { topic: t }), s = t === 'story' && storyOfDay();
+      return { title: 'أخبار وقصص', html: `<div class="list"><div class="tabs" role="group" aria-label="الأقسام">${Object.entries(TOPICS).map(([k, l]) => `<button data-a="topic" data-id="${k}" aria-pressed="${t === k}">${l}</button>`).join('')}</div>
+        ${s ? `<article class="card col"><h2>قصة اليوم: ${s[0]}</h2><p class="tale">${s[1]}</p></article>` : `<div class="card col"><h2>آخر الأخبار من المواقع</h2><div class="sites">${SITES[t].map(([l, u]) => `<a class="btn soft" href="${u}" target="_blank" rel="noopener">${l}</a>`).join('')}</div><p class="mute">بتفتح في المتصفح. عجبك خبر؟ انسخ اللينك وشاركه هنا.</p></div>`}
+        <form class="card composer" data-f="topicPost"><textarea name="text" rows="${s ? 4 : 2}" maxlength="3000" aria-label="منشور جديد" placeholder="${HINTS[t]}"></textarea><div class="pick"></div><div class="row">${photoButton()}<select name="audience" aria-label="مين يشوف المنشور"><option value="public">كل الناس</option><option value="friends">أصحابي</option></select><button class="btn">انشر</button></div></form>
+        <div class="col" id="posts">${posts(list, s ? 'لسه محدش حكى قصته. ابدأ إنت.' : 'لسه مفيش منشورات في القسم ده. شارك أول خبر.')}</div></div>` };
+    },
     async room({ id }) {
       const r = await call('room', { id });
       return { title: r.name, bottom: true, right: `<button class="ico" data-a="roomInfo" data-id="${id}" aria-label="${r.item ? 'خيارات المحادثة' : 'أعضاء الجروب'}">${icon(r.item ? 'more' : 'groups')}</button>`,
@@ -67,6 +86,7 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
   };
 
   const H = {
+    news: () => go('news'), async topic(_, id) { memo.topic = id; await reload(); },
     room: (_, id) => go('room', { id }), roomInfo: (_, id) => go('roomInfo', { id }), answers: () => go('answers'), events: () => go('events'), event: (_, id) => go('event', { id }), market: () => go('market'), item: (_, id) => go('item', { id }),
     async vote(el, id) { const p = await call('vote', { post: id, option: Number(el.dataset.option) }); memo.feed.set(id, p); el.closest('.poll').outerHTML = poll(p); },
     newPoll(el) { modal(`<form class="col" data-f="poll" ${el.dataset.id ? `data-space="${el.dataset.id}"` : ''}><h2>استطلاع رأي</h2><label>السؤال<input name="text" maxlength="300" autocomplete="off" required></label>${[1, 2, 3, 4].map((n) => `<label>اختيار ${num(n)}${n > 2 ? ' (لو محتاجه)' : ''}<input name="o${n}" maxlength="80" autocomplete="off" ${n < 3 ? 'required' : ''}></label>`).join('')}${el.dataset.id ? '' : '<label>مين يشوفه<select name="audience"><option value="friends">أصحابي</option><option value="public">كل الناس</option></select></label>'}<button class="btn">انشر</button></form>`); },
@@ -94,6 +114,7 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
   };
 
   const F = {
+    async topicPost(f, v) { if (!v.text.trim() && !f.querySelector('.pick img')) return f.elements.text.focus(); await call('createPost', { text: v.text, audience: v.audience, topic: memo.topic, media: await uploadPick(f) }); toast('اتنشر'); await reload(); },
     async poll(f, v) { await call('createPost', { text: v.text, audience: v.audience, space: f.dataset.space ? Number(f.dataset.space) : null, poll: [v.o1, v.o2, v.o3, v.o4] }); close(f); toast('الاستطلاع اتنشر'); await reload(); },
     async answer(f, v) { await call('createPost', { text: v.text, audience: v.audience, question: true }); toast('إجابتك اتنشرت'); await reload(); },
     async room(f, v) { const { id } = await call('createRoom', { name: v.name, users: chosen(f) }); close(f); await go('room', { id }); },
@@ -104,5 +125,5 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
       const { id } = await call('createItem', { title: v.title, text: v.text, city: v.city, money: v.money, price: Number(n), media: await uploadPick(f) }); close(f); await go('item', { id });
     },
   };
-  return { poll, asked, today, shortcuts, birthFields, birthValue, birthText, results, screens, H, F };
+  return { poll, asked, tag, today, shortcuts, birthFields, birthValue, birthText, results, screens, H, F };
 }

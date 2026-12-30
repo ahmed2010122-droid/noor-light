@@ -11,6 +11,8 @@ const memo = { circle: 'all', tab: 'group', q: '', find: '', sort: 'new', feed: 
 
 // Everything people typed goes through esc() before it joins the page.
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+// Web addresses people type become links. Runs after esc(), so nothing else in the text turns into markup.
+const rich = (v) => esc(v).replace(/https?:\/\/[^\s<]+/g, (u) => { const end = /(?:&#(?:34|39|62);|[.,،؛:!؟?)\]])+$/.exec(u)?.[0] ?? '', url = u.slice(0, u.length - end.length); return `<a href="${url}" target="_blank" rel="noopener nofollow ugc" dir="ltr">${url}</a>${end}`; });
 const num = (n) => Number(n).toLocaleString('ar-EG');
 const CIRCLES = { uni: 'الجامعة', work: 'الشغل', hobby: 'هواياتي' };
 const AUDIENCE = { friends: 'أصحابي', public: 'كل الناس', ...Object.fromEntries(Object.entries(CIRCLES).map(([k, v]) => [k, 'دايرة ' + v])) };
@@ -95,9 +97,9 @@ function card(p) {
   return `<article class="card post" data-post="${p.id}"><div class="row">
     <button data-a="profile" data-id="${p.user}" aria-label="حساب ${esc(p.name)}">${av(p, '', p.user)}</button>
     <div class="grow"><button class="who" data-a="${p.spaceKind === 'page' ? 'space' : 'profile'}" data-id="${p.spaceKind === 'page' ? p.space : p.user}">${esc(p.spaceKind === 'page' ? p.spaceName : p.name)}</button>
-    <div class="mute">${p.space && p.spaceKind === 'group' ? `<button data-a="space" data-id="${p.space}" style="text-decoration:underline">${place(p)}</button>` : p.space ? 'صفحة' : place(p)}، ${ago(p.created)}</div></div>
+    <div class="mute">${p.space && p.spaceKind === 'group' ? `<button data-a="space" data-id="${p.space}" style="text-decoration:underline">${place(p)}</button>` : p.space ? 'صفحة' : place(p)}${more.tag(p)}، ${ago(p.created)}</div></div>
     <button class="ico" data-a="postMenu" data-id="${p.id}" aria-label="خيارات المنشور">${icon('more')}</button></div>
-    ${more.asked(p)}${p.text ? `<p class="text">${esc(p.text)}</p>` : ''}${more.poll(p)}
+    ${more.asked(p)}${p.text ? `<p class="text">${rich(p.text)}</p>` : ''}${more.poll(p)}
     ${p.media ? (p.kind === 'reel' ? `<video src="${esc(backend.media(p.media))}" controls playsinline preload="metadata"></video>` : `<img src="${esc(backend.media(p.media))}" alt="صورة من ${esc(p.name)}" loading="lazy">`) : ''}
     <button class="sum" data-a="who" data-id="${p.id}" aria-label="مين تفاعل" ${p.likes ? '' : 'hidden'}>${likeSum(p)}</button>
     <div class="acts"><button data-a="like" data-id="${p.id}" aria-pressed="${!!p.liked}">${likeLabel(p)}</button><button class="more" data-a="react" data-id="${p.id}" aria-label="تفاعل تاني">${icon('smile')}</button>
@@ -235,7 +237,7 @@ const chatBar = (to) => `<form class="send chatbar" data-f="message" ${to}>${bac
 const sendTo = ({ dataset: d }, x) => d.room ? call('roomSend', { room: Number(d.room), ...x }) : call('send', { user: Number(d.id), ...x });
 const mmss = (s) => num(Math.floor(s / 60)) + ':' + num(Math.floor(s % 60)).padStart(2, '٠');
 const bubble = (m) => (m.type === 'image' ? `<button class="chatpic" data-a="zoom" data-id="${esc(m.media)}" aria-label="افتح الصورة"><img src="${esc(backend.media(m.media))}" alt="صورة في المحادثة"></button>`
-  : m.type === 'voice' ? `<span class="voice" data-voice="${esc(m.media)}" data-secs="${m.secs}"><button class="ico" data-a="voice" data-id="${esc(m.media)}" aria-label="شغّل الرسالة الصوتية">${icon('play')}</button><i><b></b></i><time>${mmss(m.secs)}</time></span>` : '') + (m.text ? `<span class="text">${esc(m.text)}</span>` : '');
+  : m.type === 'voice' ? `<span class="voice" data-voice="${esc(m.media)}" data-secs="${m.secs}"><button class="ico" data-a="voice" data-id="${esc(m.media)}" aria-label="شغّل الرسالة الصوتية">${icon('play')}</button><i><b></b></i><time>${mmss(m.secs)}</time></span>` : '') + (m.text ? `<span class="text">${rich(m.text)}</span>` : '');
 // One player outside the page, so a new message arriving does not cut the sound.
 const player = new Audio(); let playing = null;
 function showPlayer() {
@@ -453,7 +455,7 @@ const H = {
   },
   async older(el) {
     const r = stack.at(-1), before = Number(el.dataset.before);
-    const list = r.name === 'browse' ? await call('browse', { before, q: memo.find, sort: 'new' }) : r.name === 'home' ? await call('feed', { before, circle: memo.circle }) : (await call(r.name, { id: r.id ?? me.id, before })).posts;
+    const list = r.name === 'news' ? await call('topic', { topic: memo.topic, before }) : r.name === 'browse' ? await call('browse', { before, q: memo.find, sort: 'new' }) : r.name === 'home' ? await call('feed', { before, circle: memo.circle }) : (await call(r.name, { id: r.id ?? me.id, before })).posts;
     el.outerHTML = list.length ? posts(list, '') : '<p class="empty">وصلت للآخر.</p>';
   },
   unpick: (el) => preview(el.closest('form'), null),

@@ -41,7 +41,7 @@ const sees = async (p, id) => { try { await p.do('post', { id }); return true; }
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 let a, b, c, boss;
 
-test('the pages have no syntax errors', () => { for (const f of ['app.js', 'calls.js', 'backend.js', 'more.js']) assert.equal(spawnSync(process.execPath, ['--check', path.join(import.meta.dirname, 'public', f)]).status, 0, f); });
+test('the pages have no syntax errors', () => { for (const f of ['app.js', 'calls.js', 'backend.js', 'more.js', 'stories.js']) assert.equal(spawnSync(process.execPath, ['--check', path.join(import.meta.dirname, 'public', f)]).status, 0, f); });
 
 test('accounts', async () => {
   a = await join('aaa'); b = await join('bbb'); c = await join('ccc'); boss = await join('boss');
@@ -334,6 +334,11 @@ test('polls, question of the day and birthdays', async () => {
   const now = new Date(Date.now() + 3 * 3600000).toISOString().slice(5, 10); await p.no(400, 'setBirth', { birth: '02-31' }); await p.no(400, 'setBirth', { birth: 'x' }); await p.do('setBirth', { birth: now });
   t = await q.do('today'); assert.deepEqual([t.birthdays[0].id, !!t.birthdays[0].wished], [p.id, false]); await q.do('send', { user: p.id, text: 'happy 🎂' }); assert.ok((await q.do('today')).birthdays[0].wished);
   assert.equal((await z.do('today')).birthdays.length, 0); assert.equal((await z.do('profile', { id: p.id })).birth, ''); assert.equal((await q.do('profile', { id: p.id })).birth, now);
+});
+
+test('news and stories by subject', async () => {
+  const p = await join('tt1'), z = await join('tt2'); await p.no(400, 'createPost', { text: 'x', topic: 'politics' }); const x = await p.do('createPost', { text: 'goal', topic: 'sport', audience: 'public' }), y = await p.do('createPost', { text: 'mine', topic: 'sport', audience: 'friends' });
+  assert.deepEqual((await z.do('topic', { topic: 'sport' })).map((i) => i.id), [x.id]); assert.deepEqual((await p.do('topic', { topic: 'sport' })).map((i) => i.id), [y.id, x.id]); assert.equal((await z.do('topic', { topic: 'art' })).length, 0); await z.no(400, 'topic', { topic: '' });
 });
 
 test('events and the market', async () => {
