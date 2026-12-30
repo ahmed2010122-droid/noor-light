@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, username TEXT NOT NULL 
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS contacts(user INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, email TEXT NOT NULL DEFAULT '', confirmed INTEGER NOT NULL DEFAULT 0, phone TEXT NOT NULL DEFAULT '');
 CREATE UNIQUE INDEX IF NOT EXISTS contacts_email ON contacts(email) WHERE confirmed=1;
+CREATE TABLE IF NOT EXISTS pending(user INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS codes(user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, hash TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL, PRIMARY KEY(user,kind));
 CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY, user INTEGER NOT NULL, mime TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS friends(a INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, b INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL, circle TEXT NOT NULL DEFAULT '', PRIMARY KEY(a,b));
@@ -260,7 +261,7 @@ export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Da
     people(me, { q }) {
       return db.all(`SELECT ${U}, (SELECT status FROM friends f WHERE f.a=${me} AND f.b=u.id) AS sent, (SELECT status FROM friends f WHERE f.a=u.id AND f.b=${me}) AS got,
           (SELECT COUNT(*) FROM friends x JOIN friends y ON y.a=x.b AND y.b=u.id AND y.status='ok' WHERE x.a=${me} AND x.status='ok') AS mutual
-        FROM users u WHERE u.id<>${me} AND u.banned=0 AND (u.name LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\')
+        FROM users u WHERE u.id<>${me} AND u.banned=0 AND u.id NOT IN (SELECT user FROM pending) AND (u.name LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\')
           AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.a=u.id AND k.b=${me}) OR (k.a=${me} AND k.b=u.id))
           ${String(q ?? '').trim() ? '' : `AND NOT EXISTS(SELECT 1 FROM friends f WHERE f.a=${me} AND f.b=u.id AND f.status='ok')`}
         ORDER BY got IS NULL, mutual DESC, u.id DESC LIMIT 40`, like(q), like(q));

@@ -100,6 +100,10 @@ const ipOf = (req) => (PROXY && (req.headers[IP_HEADER] || '').split(',').pop().
 // ---- email: confirming an address and getting back a forgotten password ----
 // Sent through Brevo's web API, because free hosts block ordinary mail ports.
 const MAIL = process.env.BREVO_API_KEY && process.env.MAIL_FROM ? { key: process.env.BREVO_API_KEY.trim(), from: process.env.MAIL_FROM.trim(), url: process.env.MAIL_API || 'https://api.brevo.com/v3/smtp/email' } : null;
+// With mail working, a new account opens only after its email is confirmed, so nobody can lose it. REQUIRE_EMAIL=0 turns this off.
+const MUST = !!MAIL && process.env.REQUIRE_EMAIL !== '0';
+const isPending = (me) => MUST && !!db.get('SELECT 1 x FROM pending WHERE user=?', me);
+const needConfirmed = (me) => { if (me && isPending(me)) throw new AppError(403, 'أكّد إيميلك الأول'); };
 async function sendMail(to, subject, lines) {
   const res = await fetch(MAIL.url, { method: 'POST', signal: AbortSignal.timeout(15000), headers: { 'api-key': MAIL.key, 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ sender: { name: 'نور لايت', email: MAIL.from }, to: [{ email: to }], subject, htmlContent: `<html><body dir="rtl" style="font:17px/1.8 sans-serif;color:#10302C">${lines.map((l) => `<p>${l}</p>`).join('')}</body></html>` }) });
@@ -159,6 +163,7 @@ const auth = {
   account(req, res, a, me) { if (!me) throw new AppError(401, 'سجّل دخولك الأول'); return { ...contactOf(me), mail: !!MAIL }; },
   async contact(req, res, a, me) {
     const email = cleanEmail(a.email), phone = cleanPhone(a.phone);
+    if (!email && me && isPending(me)) throw new AppError(400, 'اكتب إيميلك');
     await confirm(me, a.password); // so an open phone is not enough to take the account
     const old = contactOf(me), changed = email !== old.email;
     if (phone !== old.phone) freePhone(phone, me);
@@ -173,7 +178,7 @@ const auth = {
     if (!me) throw new AppError(401, 'سجّل دخولك الأول');
     useCode(me, 'confirm', a.code); const c = contactOf(me);
     if (db.get('SELECT 1 x FROM contacts WHERE email=? AND confirmed=1 AND user<>?', c.email, me)) throw new AppError(409, 'الإيميل ده متأكد على حساب تاني');
-    saveContact(me, { ...c, confirmed: 1 });
+    saveContact(me, { ...c, confirmed: 1 }); db.run('DELETE FROM pending WHERE user=?', me);
   },
   // Always answers the same way, so nobody can use it to find out who has an account.
   forgot(req, res, a) {
@@ -195,11 +200,14 @@ const auth = {
     limit('signup:' + ipOf(req), 10, 3600000);
     const username = cleanUsername(a.username), email = cleanEmail(a.email), phone = cleanPhone(a.phone), pass = await hashPassword(goodPassword(a.password));
     if (/^\d{8,}$/.test(username)) throw new AppError(400, 'اسم المستخدم لازم يكون فيه حروف'); // would pass for someone's phone number
+    if (MUST && !email) throw new AppError(400, 'اكتب إيميلك عشان تقدر ترجّع حسابك لو نسيت كلمة السر');
     freePhone(phone);
     const id = core.createUser({ name: a.name, username, pass, admin: ADMIN && username === ADMIN });
     if (email || phone) saveContact(id, { email, phone, confirmed: 0 });
     startSession(req, res, id);
-    if (email && MAIL) sendConfirm(id, email).catch(() => {}); // can be sent again from settings
+    if (MUST) db.run('INSERT INTO pending(user) VALUES(?)', id);
+    if (!email || !MAIL) return {};
+    try { await sendConfirm(id, email); return { mail: 'sent' }; } catch (e) { return { mail: e.message }; } // can be sent again
   },
   async login(req, res, a) {
     const id = findLogin(a.username) ?? 0;
@@ -297,6 +305,7 @@ const server = http.createServer(async (req, res) => {
       const name = url.slice(5), me = whoIs(req);
       if (name === 'events' && req.method === 'GET') {
         if (!me) return json(401, { error: 'سجّل دخولك الأول' });
+        needConfirmed(me);
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }); res.write(`data: version:${VERSION}\n\n`);
         if (!live.has(me)) live.set(me, new Set());
         live.get(me).add(res);
@@ -306,17 +315,20 @@ const server = http.createServer(async (req, res) => {
       // Another website cannot send this header without permission, so it cannot act as a signed-in person.
       if (req.headers['x-noor'] !== '1') return json(403, { error: 'طلب غير صحيح' });
       if (keep?.frozen) throw new AppError(503, 'التطبيق بيتحدّث، جرّب بعد ثواني');
-      if (name === 'upload') { if (!me) throw new AppError(401, 'سجّل دخولك الأول'); return json(200, await upload(req, me)); }
+      if (name === 'upload') { if (!me) throw new AppError(401, 'سجّل دخولك الأول'); needConfirmed(me); return json(200, await upload(req, me)); }
       if (me) limit('api:' + me, 600, 60000);
       let args; try { args = JSON.parse((await body(req, 100000)).toString() || '{}'); } catch (e) { if (e instanceof AppError) throw e; throw new AppError(400, 'طلب غير صحيح'); }
       if (!args || typeof args !== 'object') throw new AppError(400, 'طلب غير صحيح');
       if (Object.hasOwn(auth, name)) return json(200, (await auth[name](req, res, args, me)) ?? { ok: true });
-      return json(200, core.call(name, me, args));
+      if (name !== 'me') needConfirmed(me);
+      const out = core.call(name, me, args);
+      if (name === 'me' && MAIL) out.mail = isPending(me) ? 'must' : contactOf(me).confirmed ? '' : 'add';
+      return json(200, out);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end();
-    if (url.startsWith('/media/')) return whoIs(req) ? await sendMedia(req, res, url.slice(7)) : res.writeHead(401).end();
+    if (url.startsWith('/media/')) return whoIs(req) && !isPending(whoIs(req)) ? await sendMedia(req, res, url.slice(7)) : res.writeHead(401).end();
     if (legal.has(url)) { res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache' }); return res.end(legal.get(url)); }
-    if (TRIAL && (url === '/' || url === '/index.html')) { res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache' }); return res.end(fs.readFileSync(files.get('/'), 'utf8').replace('<body>', '<body data-trial>')); }
+    if ((TRIAL || !MUST) && (url === '/' || url === '/index.html')) { res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache' }); return res.end(fs.readFileSync(files.get('/'), 'utf8').replace('<body>', `<body${TRIAL ? ' data-trial' : ''}${MUST ? '' : ' data-nomail'}>`)); }
     const file = files.get(url);
     if (!file) return res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('الصفحة مش موجودة');
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': file.endsWith('.woff2') ? 'public, max-age=31536000' : 'no-cache' });

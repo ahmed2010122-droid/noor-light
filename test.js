@@ -11,7 +11,7 @@ const PORT = 3977, base = `http://127.0.0.1:${PORT}/`, dir = fs.mkdtempSync(path
 let server; const mails = []; let mailer;
 before(async () => {
   mailer = http.createServer(async (q, s) => { let t = ''; for await (const c of q) t += c; mails.push({ key: q.headers['api-key'], ...JSON.parse(t) }); s.writeHead(201).end('{}'); }).listen(3978);
-  server = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_USERNAME: 'boss', TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', OWNER_NAME: '<b>x', CONTACT_EMAIL: 'a@b.c', BREVO_API_KEY: 'k', MAIL_FROM: 'from@x.com', MAIL_API: 'http://127.0.0.1:3978/' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  server = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_USERNAME: 'boss', TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', OWNER_NAME: '<b>x', CONTACT_EMAIL: 'a@b.c', REQUIRE_EMAIL: '0', BREVO_API_KEY: 'k', MAIL_FROM: 'from@x.com', MAIL_API: 'http://127.0.0.1:3978/' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 50; i++) { try { await fetch(base + 'health'); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   throw new Error('server did not start');
 });
@@ -19,7 +19,7 @@ after(() => { mailer.close(); server.kill(); fs.rmSync(dir, { recursive: true, f
 
 class Person {
   async raw(name, body, headers = {}) {
-    const r = await fetch(base + 'api/' + name, { method: 'POST', body, headers: { 'X-Noor': '1', cookie: this.cookie ?? '', ...headers } });
+    const r = await fetch((this.base ?? base) + 'api/' + name, { method: 'POST', body, headers: { 'X-Noor': '1', cookie: this.cookie ?? '', ...headers } });
     const c = r.headers.get('set-cookie'); if (c) this.cookie = c.split(';')[0];
     return { status: r.status, data: await r.json() };
   }
@@ -31,6 +31,8 @@ const befriend = async (a, b) => { await a.do('befriend', { user: b.id, act: 'ad
 const sees = async (p, id) => { try { await p.do('post', { id }); return true; } catch (e) { assert.equal(e.status, 404); return false; } };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 let a, b, c, boss;
+
+test('the pages have no syntax errors', () => { for (const f of ['app.js', 'calls.js', 'backend.js']) assert.equal(spawnSync(process.execPath, ['--check', path.join(import.meta.dirname, 'public', f)]).status, 0, f); });
 
 test('accounts', async () => {
   a = await join('aaa'); b = await join('bbb'); c = await join('ccc'); boss = await join('boss');
@@ -219,6 +221,24 @@ test('sign in with a phone number or email', async () => {
   await p.do('contact', { email: 'p@mail.com', phone: '0571112222', password: 'password-1' }); assert.equal((await p.do('account')).confirmed, 1);
   // Forgetting the password by number sends the code to the confirmed email only.
   await x.do('forgot', { login: '0571112222' }); await x.do('reset', { login: '0571112222', code: await mailTo('p@mail.com', 2), password: 'password-2' }); assert.equal((await x.do('me')).id, id);
+});
+
+test('a new account opens only after its email is confirmed', async () => {
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'noor-')), at = 'http://127.0.0.1:3979/', env = { ...process.env, PORT: 3979, DATA_DIR: dir2, BREVO_API_KEY: 'k', MAIL_FROM: 'from@x.com', MAIL_API: 'http://127.0.0.1:3978/' };
+  const start = async (extra) => { const s = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...env, ...extra }, stdio: ['ignore', 'ignore', 'inherit'] }); for (let i = 0; i < 50; i++) { try { await fetch(at + 'health'); break; } catch { await new Promise((r) => setTimeout(r, 100)); } } return s; };
+  const stop = (s) => new Promise((r) => { s.on('exit', r); s.kill(); }), who = () => Object.assign(new Person(), { base: at });
+  let s = await start({ REQUIRE_EMAIL: '0' });
+  try {
+    const old = who(), n = who(); await old.do('signup', { username: 'old', name: 'old', password: 'password-1' }); await stop(s); s = await start({});
+    await old.do('feed'); assert.equal((await old.do('me')).mail, 'add'); // accounts from before keep working
+    await n.no(400, 'signup', { username: 'new', name: 'new', password: 'password-1' });
+    assert.equal((await n.do('signup', { username: 'new', name: 'new', password: 'password-1', email: 'typo@mail.com' })).mail, 'sent');
+    assert.equal((await n.do('me')).mail, 'must'); await n.no(403, 'feed'); await n.no(403, 'createPost', { text: 'x', audience: 'public' }); assert.equal((await n.raw('upload', PNG)).status, 403);
+    assert.equal((await fetch(at + 'api/events', { headers: { cookie: n.cookie } })).status, 403);
+    assert.equal((await old.do('people', { q: 'new' })).length, 0);
+    await n.no(400, 'contact', { email: '', password: 'password-1' }); await n.do('contact', { email: 'right@mail.com', phone: '', password: 'password-1' });
+    await n.do('confirmEmail', { code: await mailTo('right@mail.com', 1) }); await n.do('feed'); assert.equal((await n.do('me')).mail, ''); assert.equal((await old.do('people', { q: 'new' })).length, 1);
+  } finally { await stop(s); fs.rmSync(dir2, { recursive: true, force: true }); }
 });
 
 test('login is limited', async () => {

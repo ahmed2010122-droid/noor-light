@@ -121,7 +121,7 @@ const screens = {
     return { root: true, brand: true, html: `<div class="stories"><button class="add" data-a="newStory">${`<span class="av">${icon('plus')}</span>`}<span>ستوري جديد</span></button>
       ${st.map((s) => `<button class="${s.items.every((x) => x.seen) || s === mine ? 'seen' : ''}" data-a="story" data-id="${s.user}">${av(s, '', s.user)}<span>${s === mine ? 'قصتك' : esc(s.name)}</span></button>`).join('')}</div>
       <div class="list"><div class="tabs" role="group" aria-label="الدواير">${Object.entries({ all: 'الكل', ...CIRCLES }).map(([k, v]) => `<button data-a="circle" data-id="${k}" aria-pressed="${memo.circle === k}">${v}</button>`).join('')}</div>
-      ${composer()}<div class="col" id="posts">${posts(feed, memo.circle === 'all' ? 'لسه مفيش منشورات. اكتب أول منشور، أو دوّر على أصحابك من علامة البحث.' : 'مفيش منشورات في الدايرة دي. افتح حساب أي صاحب ليك وحطه في الدايرة.')}</div></div>` };
+      ${me.mail === 'add' ? '<button class="card" data-a="settings" style="text-align:start"><b>أكّد إيميلك</b><br><span class="mute">من غيره مش هتقدر ترجّع حسابك لو نسيت كلمة السر. اضغط هنا، دقيقة واحدة.</span></button>' : ''}${composer()}<div class="col" id="posts">${posts(feed, memo.circle === 'all' ? 'لسه مفيش منشورات. اكتب أول منشور، أو دوّر على أصحابك من علامة البحث.' : 'مفيش منشورات في الدايرة دي. افتح حساب أي صاحب ليك وحطه في الدايرة.')}</div></div>` };
   },
   async browse() {
     return { root: true, title: 'تصفح', html: `<div class="list">${searchBox(memo.find, 'دوّر على ناس وجروبات ومنشورات')}<div class="col" id="results">${await results.browse(memo.find)}</div></div>` };
@@ -254,7 +254,7 @@ async function refreshMe() { me = await call('me'); drawNav(); }
 // ---- sign in ----
 const LEGAL = '<a href="terms.html" target="_blank">شروط الاستخدام</a> و<a href="privacy.html" target="_blank">سياسة الخصوصية</a>';
 function gate(mode = 'login', login = '') {
-  ticket++; calls.stop(); me = null; backend.stop(); const up = mode === 'signup';
+  ticket++; calls.stop(); me = null; memo.mail = ''; backend.stop(); const up = mode === 'signup';
   if (mode === 'forgot' || mode === 'reset') {
     app.innerHTML = `<main class="gate"><h1>نور لايت</h1><form class="col" data-f="${mode}" data-login="${esc(login)}"><h2>${mode === 'forgot' ? 'نسيت كلمة السر' : 'كلمة سر جديدة'}</h2>
       ${mode === 'forgot' ? '<p class="mute">هنبعتلك كود على الإيميل المتأكد في حسابك.</p><label>رقم الجوال أو الإيميل أو اسم المستخدم<input name="login" dir="ltr" maxlength="120" autocapitalize="none" spellcheck="false" autocomplete="username" required></label><button class="btn wide">ابعت الكود</button>'
@@ -267,7 +267,7 @@ function gate(mode = 'login', login = '') {
     ${up ? '<label>الاسم<input name="name" maxlength="40" autocomplete="name" required></label>' : ''}
     <label>${up ? 'اسم المستخدم' : 'رقم الجوال أو الإيميل أو اسم المستخدم'}<input name="username" dir="ltr" autocapitalize="none" spellcheck="false" autocomplete="username" maxlength="${up ? 20 : 120}" required ${up ? 'pattern="[A-Za-z0-9_.]{3,20}" title="من 3 لـ 20 حرف إنجليزي أو رقم" placeholder="ahmed_99"' : ''}></label>
     <label>كلمة السر${up ? ' (8 حروف على الأقل)' : ''}<input name="password" type="password" dir="ltr" ${up ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'} required></label>
-    ${up ? '<label>الإيميل (اختياري، لاسترجاع كلمة السر)<input name="email" type="email" dir="ltr" maxlength="120" autocomplete="email"></label><label>رقم الجوال (اختياري، تقدر تدخل بيه)<input name="phone" type="tel" dir="ltr" maxlength="24" autocomplete="tel"></label>' : ''}
+    ${up ? '<label>الإيميل (هنبعت عليه كود، وبيه ترجّع كلمة السر)<input name="email" type="email" dir="ltr" maxlength="120" autocomplete="email"' + (document.body.hasAttribute('data-nomail') ? '' : ' required') + '></label><label>رقم الجوال (اختياري، تقدر تدخل بيه)<input name="phone" type="tel" dir="ltr" maxlength="24" autocomplete="tel"></label>' : ''}
     ${document.body.hasAttribute('data-trial') ? '<p><b>نسخة تجربة:</b> الحسابات والرسايل بتتمسح كل فترة. لو حسابك اختفى، اعمل واحد جديد.</p>' : ''}
     ${up ? `<p class="mute">بإنشاء الحساب إنت موافق على ${LEGAL}.</p>` : ''}
     <button class="btn wide">${up ? 'إنشاء الحساب' : 'دخول'}</button><button type="button" class="btn soft wide" data-a="gate" data-id="${up ? 'login' : 'signup'}">${up ? 'عندي حساب' : 'اعمل حساب جديد'}</button>${up ? '' : '<button type="button" class="item" data-a="gate" data-id="forgot" style="min-height:44px;text-decoration:underline">نسيت كلمة السر؟</button>'}</form></main>`;
@@ -279,9 +279,17 @@ function renew() {
   location.reload();
 }
 setInterval(renew, 4000); document.addEventListener('visibilitychange', renew);
+// A new account waits here until its email is confirmed.
+async function confirmGate() {
+  const acc = await backend.auth('account');
+  app.innerHTML = `<main class="gate"><h1>نور لايت</h1><form class="col" data-f="confirm"><h2>فاضل خطوة: أكّد إيميلك</h2><p>عشان تقدر ترجّع حسابك لو نسيت كلمة السر. الكود من 6 أرقام على <bdi>${esc(acc.email)}</bdi>، ولو مش لاقيه بص في الرسايل غير المرغوبة.</p>
+    <p id="mailsaid" role="status" style="font-weight:700;overflow-wrap:anywhere">${esc(memo.mail ?? '')}</p><label>الكود<input name="code" inputmode="numeric" dir="ltr" maxlength="10" autocomplete="one-time-code" required></label><button class="btn wide">تأكيد</button><button type="button" class="btn soft wide" data-a="resend">ابعت كود جديد</button></form>
+    <details style="width:100%;max-width:400px"><summary style="min-height:44px;align-content:center;text-align:center;cursor:pointer;text-decoration:underline">الإيميل مكتوب غلط؟ غيّره</summary><form class="col" data-f="contact"><input type="hidden" name="phone" value="${esc(acc.phone)}"><label>الإيميل الصح<input name="email" type="email" dir="ltr" maxlength="120" autocomplete="email" required value="${esc(acc.email)}"></label><label>كلمة السر<input name="password" type="password" dir="ltr" autocomplete="current-password" required></label><button class="btn dark wide">غيّر وابعت الكود</button></form></details>
+    <button class="btn soft wide" data-a="logout">تسجيل الخروج</button></main>`;
+}
 async function enter() {
-  memo.mail = '';
   try { me = await call('me'); } catch (e) { if (e.status === 401) return gate(); app.innerHTML = `<div class="empty"><p>${esc(e.message)}</p><br><button class="btn" data-a="restart">جرّب تاني</button></div>`; return; }
+  if (me.mail === 'must') return void await confirmGate();
   stack = [{ name: 'home' }]; memo.feed.clear(); await draw();
   let timer; // several events close together cause one refresh
   backend.listen((type) => { if (type.startsWith('version:')) { if (version && version !== type) { stale = true; renew(); } version = type; return; } if (type.startsWith('{')) return void calls.receive(JSON.parse(type)); clearTimeout(timer); timer = setTimeout(() => { if (!me) return; refreshMe().catch(() => {}); const at = stack.at(-1).name; if ((type !== 'note' && at === 'chat') || (at === 'chats' && type === 'message')) draw({ keep: true }); }, 150); });
@@ -318,6 +326,7 @@ async function openStory(id) {
 // ---- actions ----
 const reload = () => draw({ keep: true });
 const SENT = () => `الكود اتبعت الساعة ${new Date().toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' })}`;
+const said = (r) => r?.mail === 'sent' ? SENT() : r?.mail ?? '';
 const H = {
   nav(_, id) { stack = [{ name: id }]; memo.q = memo.find = ''; return draw(); },
   back: () => { if (history.state?.d > 1) history.back(); else back(); },
@@ -403,9 +412,9 @@ async function drawComments(art) {
 // ---- forms ----
 const F = {
   async login(f, v) { await backend.auth('login', v); await enter(); },
-  async signup(f, v) { await backend.auth('signup', v); await enter(); },
-  async contact(f, v) { const r = await backend.auth('contact', v); memo.mail = r?.mail === 'sent' ? SENT() : r?.mail ?? ''; toast('البيانات اتحفظت'); await reload(); },
-  async confirm(f, v) { await backend.auth('confirmEmail', v); toast('الإيميل اتأكد'); await reload(); },
+  async signup(f, v) { memo.mail = said(await backend.auth('signup', v)); await enter(); },
+  async contact(f, v) { const r = await backend.auth('contact', v); memo.mail = said(r); toast('البيانات اتحفظت'); await (me.mail === 'must' ? enter() : reload()); },
+  async confirm(f, v) { await backend.auth('confirmEmail', v); memo.mail = ''; toast('الإيميل اتأكد'); if (me.mail === 'must') await enter(); else { me.mail = ''; await reload(); } },
   async forgot(f, v) { await backend.auth('forgot', v); gate('reset', v.login); },
   async reset(f, v) { await backend.auth('reset', { ...v, login: f.dataset.login }); await enter(); toast('كلمة السر اتغيرت'); },
   async password(f, v) { await backend.auth('password', v); f.reset(); toast('كلمة السر اتغيرت'); },
