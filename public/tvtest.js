@@ -1,3 +1,0 @@
-const Y='https://www.youtube-nocookie.com';
-document.querySelector('#b').innerHTML=['UCo2TvjBHS1BtyIkeGGTMe6w','UCA86pBGxVPZGrTeTecOtjew','UCeFU0ebL1MK2KlBFniRs6Iw','UCV1wDrghZcIGo6CuMUSCu2w','UCpuCos88YFmYxjHamHhEJhA','UCbnJMCY2WSvvGdqWrOjo8oQ'].map(i=>`<iframe src="${Y}/embed/videoseries?list=UUSH${i.slice(2)}&playsinline=1&rel=0&hl=ar&enablejsapi=1&origin=${encodeURIComponent(location.origin)}" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>`).join('');
-document.querySelector('#n').onclick=()=>document.querySelectorAll('iframe').forEach(f=>f.contentWindow.postMessage(JSON.stringify({event:'command',func:'nextVideo',args:[]}),Y));
