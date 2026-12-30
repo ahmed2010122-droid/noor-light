@@ -122,7 +122,10 @@ function limit(key, max, ms) {
   if (!h || h.until < t) hits.set(key, h = { n: 0, until: t + ms });
   if (++h.n > max) throw new AppError(429, 'محاولات كتير، استنى شوية وجرّب تاني');
 }
-const ipOf = (req) => (PROXY && (req.headers[IP_HEADER] || '').split(',').pop().trim()) || req.socket.remoteAddress;
+// Visitors of the second address (edge/worker.js) all arrive from one Cloudflare address, so the worker says who they are.
+// Cloudflare itself writes both headers checked here, and only our own worker is believed.
+const DOOR = process.env.DOOR || '', viaDoor = (h) => DOOR && h['cf-worker'] === DOOR && h['cf-connecting-ip'] === '2a06:98c0:3600::103';
+const ipOf = (req) => (PROXY && ((viaDoor(req.headers) && req.headers['x-noor-ip']) || (req.headers[IP_HEADER] || '').split(',').pop().trim())) || req.socket.remoteAddress;
 
 // ---- email: confirming an address and getting back a forgotten password ----
 // Sent through Brevo's web API, because free hosts block ordinary mail ports.

@@ -83,3 +83,7 @@ docker run -d -p 3000:3000 -v noor-data:/data -e ADMIN_USERNAME=your_username no
 - `test.js`: الاختبارات
 
 الخط Readex Pro برخصة OFL، ونصها في `public/readex-pro-LICENSE.txt`.
+
+## عنوان تاني لنور لايت (لمصر)
+
+بعض الشبكات في مصر مش بتوصل لعناوين Render. `edge/worker.js` بيشتغل على Cloudflare Workers المجاني ويمرّر الطلبات لنفس السيرفر، فالحسابات والرسايل واحدة. الإعدادات في `wrangler.toml`. بعد ما يشتغل، حط متغير `DOOR` على Render بعنوان الحساب (زي `name.workers.dev`) عشان حدود المحاولات تتحسب لكل زائر لوحده.

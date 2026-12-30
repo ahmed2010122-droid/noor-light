@@ -1,0 +1,5 @@
+# The second address (see edge/worker.js). The app itself does not use this file.
+name = "noor-light"
+main = "edge/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
