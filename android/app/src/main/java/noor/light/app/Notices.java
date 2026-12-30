@@ -45,6 +45,11 @@ public class Notices extends FirebaseMessagingService {
       case "friendOk": text = "قبل طلب الصداقة"; page = "profile"; break;
       case "joinAsk": text = "عايز ينضم لجروب عندك"; page = "space"; break;
       case "joinOk": text = "قبل انضمامك لجروب"; page = "space"; break;
+      case "room": text = "رسالة جديدة في الجروب"; page = "room"; channel = "messages"; break;
+      case "roomAdd": text = "ضافك لجروب دردشة"; page = "room"; break;
+      case "coming": text = "جاي مناسبتك"; page = "event"; break;
+      case "soon": text = "مناسبته قربت"; page = "event"; break;
+      case "birthday": text = "عيد ميلاده النهارده"; break;
       case "report": text = "بعت بلاغ جديد"; break;
       default: text = "عندك إشعار جديد";
     }

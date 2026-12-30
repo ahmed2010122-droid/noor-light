@@ -1,0 +1,108 @@
+// Screens for group chats, polls, the question of the day, birthdays, events and the market.
+export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask, menu, toast, go, reload, back, me, posts, person, chatBar, msgRow, searchBox, report, uploadPick, photoButton, $, memo }) {
+  const digits = (v) => String(v ?? '').replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x6f0);
+  const MONEY = { SAR: 'ريال', EGP: 'جنيه' };
+  const price = (i) => i.price ? `${num(i.price)} ${MONEY[i.money]}` : 'مجاني';
+  const when = (t) => new Date(t).toLocaleString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
+  const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2024, i, 1)).toLocaleDateString('ar-EG', { month: 'long', timeZone: 'UTC' }));
+  const birthText = (b) => b ? `${num(+b.slice(3))} ${MONTHS[+b.slice(0, 2) - 1]}` : '';
+  const close = (f) => f.closest('dialog').close();
+  const picker = (list) => `<div class="picklist">${list.map((u) => `<label class="row">${av(u)}<span class="grow">${esc(u.name)}</span><input type="checkbox" name="users" value="${u.id}"></label>`).join('')}</div>`;
+  const chosen = (f) => [...f.querySelectorAll('[name=users]:checked')].map((x) => Number(x.value));
+
+  // ---- pieces used by the other screens ----
+  function poll(p) {
+    if (!p.options) return '';
+    const all = p.options.reduce((n, o) => n + o.votes, 0), show = p.voted != null || p.user === me().id;
+    return `<div class="poll" data-poll="${p.id}">${p.options.map((o) => { const part = all ? Math.round((o.votes / all) * 100) : 0; return `<button data-a="vote" data-id="${p.id}" data-option="${o.id}" aria-pressed="${p.voted === o.id}">${show ? `<i style="width:${part}%"></i>` : ''}<span class="grow">${esc(o.text)}</span>${show ? `<b>${num(part)}٪</b>` : ''}</button>`; }).join('')}<p class="mute">${all ? `الأصوات: ${num(all)}` : 'لسه محدش صوّت'}${show ? '' : '. صوّت عشان تشوف النتيجة'}</p></div>`;
+  }
+  const asked = (p) => p.ask ? `<p class="asked">💡 ${esc(p.ask)}</p>` : '';
+  const today = (t) => t.birthdays.map((u) => `<div class="card row">${av(u)}<p class="grow"><b>عيد ميلاد ${esc(u.name)} النهارده 🎂</b></p>${u.wished ? '<span class="mute">هنّيته</span>' : `<button class="btn" data-a="wish" data-id="${u.id}" data-name="${esc(u.name)}">هنّيه</button>`}</div>`).join('')
+    + t.events.map((e) => `<button class="card" data-a="event" data-id="${e.id}" style="text-align:start"><b>📅 ${esc(e.title)}</b><br><span class="mute">${when(e.at)}، ${esc(e.place)}</span></button>`).join('')
+    + `<div class="card col quest"><h2>💡 سؤال اليوم</h2><p class="big">${esc(t.question)}</p>${t.answered ? '' : `<form class="col" data-f="answer"><input name="text" maxlength="500" autocomplete="off" placeholder="إجابتك" aria-label="إجابتك" required><div class="row"><select name="audience" class="grow" aria-label="مين يشوف إجابتك"><option value="friends">أصحابي</option><option value="public">كل الناس</option></select><button class="btn">جاوب</button></div></form>`}
+      <button class="btn soft" data-a="answers">${t.answers ? `شوف الإجابات (${num(t.answers)})` : 'لسه مفيش إجابات'}</button></div>`;
+  const shortcuts = '<div class="row"><button class="btn soft grow" data-a="market">🛒 بيع وشراء</button><button class="btn soft grow" data-a="events">📅 مناسبات</button></div>';
+  const birthFields = (b) => `<fieldset class="row"><legend>عيد ميلادك (اختياري، بيظهر لأصحابك من غير السنة)</legend><select name="day" aria-label="اليوم"><option value="">اليوم</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${b && +b.slice(3) === i + 1 ? 'selected' : ''}>${num(i + 1)}</option>`).join('')}</select><select name="month" aria-label="الشهر"><option value="">الشهر</option>${MONTHS.map((m, i) => `<option value="${i + 1}" ${b && +b.slice(0, 2) === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></fieldset>`;
+  const birthValue = (v) => { if (!v.day && !v.month) return ''; if (!v.day || !v.month) throw new Error('اختار اليوم والشهر'); return String(v.month).padStart(2, '0') + '-' + String(v.day).padStart(2, '0'); };
+  const tile = (i) => `<button class="card goods" data-a="item" data-id="${i.id}">${i.media ? `<img src="${esc(media(i.media))}" alt="" loading="lazy">` : `<span class="noimg">${icon('photo')}</span>`}<b>${price(i)}</b><span>${esc(i.title)}</span><small class="mute">${esc(i.city)}${i.sold ? '، اتباع' : ''}</small></button>`;
+  const SAFE = '<p class="mute">قابل البايع في مكان عام، وعاين الحاجة قبل ما تدفع. متحوّلش فلوس مقدمًا، ومتديش حد كود أو بيانات بطاقة.</p>';
+
+  const results = {
+    async market(q, before) {
+      const list = await call('items', { q, before, mine: memo.mine });
+      return (list.length || before ? `<div class="goodsgrid">${list.map(tile).join('')}</div>` : `<p class="empty">${memo.mine ? 'لسه معملتش إعلانات.' : q ? 'مفيش حاجة بالاسم ده.' : 'لسه مفيش إعلانات. ضيف أول واحد.'}</p>`) + (list.length >= 20 ? `<button class="btn soft" data-a="moreItems" data-before="${list.at(-1).id}">إعلانات أقدم</button>` : '');
+    },
+  };
+
+  const screens = {
+    async room({ id }) {
+      const r = await call('room', { id });
+      return { title: r.name, bottom: true, right: `<button class="ico" data-a="roomInfo" data-id="${id}" aria-label="${r.item ? 'خيارات المحادثة' : 'أعضاء الجروب'}">${icon(r.item ? 'more' : 'groups')}</button>`,
+        html: `<div class="msgs">${r.item ? `<div class="card col" style="background:var(--card)"><button class="btn soft" data-a="item" data-id="${r.item}">شوف الإعلان</button>${SAFE}</div>` : ''}${r.messages.length ? r.messages.map((m) => msgRow(m, true)).join('') : '<p class="empty">ابدأ الكلام برسالة.</p>'}</div>`, bar: chatBar(`data-room="${id}"`) };
+    },
+    async roomInfo({ id }) {
+      const r = await call('room', { id });
+      return { title: r.item ? 'المحادثة' : 'الجروب', html: `<div class="list"><div class="card col"><h2>${esc(r.name)}</h2><p class="mute">الأعضاء: ${num(r.people.length)}</p>${r.mine && !r.item ? `<div class="row"><button class="btn grow" data-a="addPeople" data-id="${id}">ضيف أصحاب</button><button class="btn soft grow" data-a="renameRoom" data-id="${id}" data-name="${esc(r.name)}">غيّر الاسم</button></div>` : ''}</div>
+        ${r.people.map((u) => person(u, r.mine && !r.item && u.id !== me().id ? `<button class="btn soft" data-a="dropPerson" data-id="${u.id}" data-room="${id}" data-name="${esc(u.name)}">شيله</button>` : '')).join('')}
+        <button class="btn bad" data-a="leaveRoom" data-id="${id}">${r.item ? 'امسح المحادثة من عندي' : 'اخرج من الجروب'}</button></div>` };
+    },
+    async answers() { const a = await call('answers'); return { title: 'سؤال اليوم', html: `<div class="list"><div class="card"><p class="big">💡 ${esc(a.question)}</p></div><div class="col" id="posts">${posts(a.posts, 'لسه محدش جاوب. ابدأ إنت.', false)}</div></div>` }; },
+    async events() {
+      const list = await call('events');
+      return { title: 'مناسبات', right: `<button class="btn" data-a="newEvent">${icon('plus')}مناسبة</button>`, html: `<div class="list">${list.length ? list.map((e) => `<button class="card" data-a="event" data-id="${e.id}" style="text-align:start"><b class="who">${esc(e.title)}</b><p>${when(e.at)}</p><p class="mute">${esc(e.place)}، من ${esc(e.name)}. جايين: ${num(e.coming)}${e.answer === 'yes' ? '، وإنت منهم' : ''}</p></button>`).join('') : '<p class="empty">مفيش مناسبات جاية. اعمل خروجة أو ماتش وادعي أصحابك.</p>'}</div>` };
+    },
+    async event({ id }) {
+      const e = await call('event', { id }), yes = e.people.filter((p) => p.answer === 'yes'), maybe = e.people.filter((p) => p.answer === 'maybe');
+      return { title: 'المناسبة', right: `<button class="ico" data-a="eventMenu" data-id="${id}" ${e.mine ? 'data-mine="1"' : ''} aria-label="خيارات">${icon('more')}</button>`, html: `<div class="list"><div class="card col"><h2 class="big">${esc(e.title)}</h2><p>📅 ${when(e.at)}</p><p>📍 ${esc(e.place)}</p>${e.text ? `<p class="text">${esc(e.text)}</p>` : ''}<p class="mute">من ${esc(e.name)}، وبتظهر ${e.audience === 'public' ? 'لكل الناس' : 'لأصحابه بس'}</p></div>
+        <div class="tabs" role="group" aria-label="هتيجي؟">${[['yes', 'جاي'], ['maybe', 'ممكن'], ['no', 'مش جاي']].map(([k, l]) => `<button data-a="goEvent" data-id="${id}" data-answer="${k}" aria-pressed="${e.answer === k}">${l}</button>`).join('')}</div>
+        <h2>جايين (${num(yes.length)})</h2>${yes.map((u) => person(u, '')).join('')}${maybe.length ? `<h2>ممكن (${num(maybe.length)})</h2>${maybe.map((u) => person(u, '')).join('')}` : ''}</div>` };
+    },
+    async market() { return { title: 'بيع وشراء', right: `<button class="btn" data-a="newItem">${icon('plus')}إعلان</button>`, html: `<div class="list">${searchBox('', 'دوّر على حاجة أو مدينة')}<div class="tabs"><button data-a="mineItems" data-id="0" aria-pressed="${!memo.mine}">كل الإعلانات</button><button data-a="mineItems" data-id="1" aria-pressed="${!!memo.mine}">إعلاناتي</button></div><div class="col" id="results">${await results.market('')}</div></div>` }; },
+    async item({ id }) {
+      const i = await call('item', { id });
+      return { title: 'الإعلان', right: i.mine ? '' : `<button class="ico" data-a="itemMenu" data-id="${id}" aria-label="خيارات">${icon('more')}</button>`, html: `<div class="list">${i.media ? `<button data-a="zoom" data-id="${esc(i.media)}" aria-label="كبّر الصورة"><img class="itemimg" src="${esc(media(i.media))}" alt="${esc(i.title)}"></button>` : ''}
+        <div class="card col"><h2 class="big">${esc(i.title)}</h2><p class="big">${price(i)}${i.sold ? ' (اتباع)' : ''}</p><p>📍 ${esc(i.city)}</p>${i.text ? `<p class="text">${esc(i.text)}</p>` : ''}<p class="mute">${ago(i.created)}</p></div>
+        ${i.mine ? `<button class="btn" data-a="soldItem" data-id="${id}" data-sold="${i.sold ? '' : '1'}">${i.sold ? 'رجّعه للبيع' : 'اتباع'}</button><button class="btn bad" data-a="deleteItem" data-id="${id}">احذف الإعلان</button>` : `${person({ id: i.user, name: i.name, avatar: i.avatar, username: i.username }, '')}<button class="btn" data-a="askSeller" data-id="${id}">كلّم البايع</button><div class="card">${SAFE}</div>`}</div>` };
+    },
+  };
+
+  const H = {
+    room: (_, id) => go('room', { id }), roomInfo: (_, id) => go('roomInfo', { id }), answers: () => go('answers'), events: () => go('events'), event: (_, id) => go('event', { id }), market: () => go('market'), item: (_, id) => go('item', { id }),
+    async vote(el, id) { const p = await call('vote', { post: id, option: Number(el.dataset.option) }); memo.feed.set(id, p); el.closest('.poll').outerHTML = poll(p); },
+    newPoll(el) { modal(`<form class="col" data-f="poll" ${el.dataset.id ? `data-space="${el.dataset.id}"` : ''}><h2>استطلاع رأي</h2><label>السؤال<input name="text" maxlength="300" autocomplete="off" required></label>${[1, 2, 3, 4].map((n) => `<label>اختيار ${num(n)}${n > 2 ? ' (لو محتاجه)' : ''}<input name="o${n}" maxlength="80" autocomplete="off" ${n < 3 ? 'required' : ''}></label>`).join('')}${el.dataset.id ? '' : '<label>مين يشوفه<select name="audience"><option value="friends">أصحابي</option><option value="public">كل الناس</option></select></label>'}<button class="btn">انشر</button></form>`); },
+    async wish(el, id) { await call('send', { user: id, text: `كل سنة وإنت طيب يا ${el.dataset.name} 🎂🎉` }); toast('التهنئة اتبعتت'); await reload(); },
+    async newRoom() { const list = await call('friends'); if (!list.length) throw new Error('ضيف أصحاب الأول، وبعدها اعمل الجروب'); modal(`<form class="col" data-f="room"><h2>جروب دردشة جديد</h2><label>اسم الجروب<input name="name" maxlength="60" autocomplete="off" required></label><b>اختار أصحابك</b>${picker(list)}<button class="btn">إنشاء</button></form>`); },
+    async addPeople(_, id) { const [r, list] = await Promise.all([call('room', { id }), call('friends')]), have = new Set(r.people.map((u) => u.id)), rest = list.filter((u) => !have.has(u.id)); if (!rest.length) throw new Error('كل أصحابك موجودين في الجروب'); modal(`<form class="col" data-f="roomAdd" data-id="${id}"><h2>ضيف أصحاب</h2>${picker(rest)}<button class="btn">إضافة</button></form>`); },
+    async renameRoom(el, id) { const name = await ask('اسم الجروب الجديد', 'حفظ', { label: 'الاسم' }); if (name) { await call('roomName', { id, name }); await reload(); } },
+    async dropPerson(el, id) { if (await ask(`تشيل ${el.dataset.name} من الجروب؟`, 'شيله')) { await call('roomRemove', { id: Number(el.dataset.room), user: id }); await reload(); } },
+    async leaveRoom(_, id) { if (await ask('تخرج؟ مش هتشوف الرسايل بعد كده.', 'اخرج')) { await call('roomRemove', { id }); toast('خرجت'); back(); back(); } },
+    async roomMessageMenu(el, id) {
+      const k = await menu([el.dataset.mine ? ['del', 'حذف الرسالة'] : ['report', 'بلاغ عن الرسالة']]);
+      if (k === 'report') await report('room', id);
+      if (k === 'del' && await ask('تحذف الرسالة؟ هتتمسح من عند الكل.', 'حذف')) { await call('deleteRoomMessage', { id }); await reload(); }
+    },
+    newEvent() { const d = new Date(Date.now() + 86400000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 14) + '00'; modal(`<form class="col" data-f="event"><h2>مناسبة جديدة</h2><label>الاسم<input name="title" maxlength="80" autocomplete="off" placeholder="ماتش كورة" required></label><label>الميعاد<input name="at" type="datetime-local" value="${d}" required></label><label>المكان<input name="place" maxlength="120" autocomplete="off" required></label><label>تفاصيل (اختياري)<textarea name="text" rows="2" maxlength="600"></textarea></label><label>مين يشوفها<select name="audience"><option value="friends">أصحابي</option><option value="public">كل الناس</option></select></label><button class="btn">إنشاء</button></form>`); },
+    async goEvent(el, id) { await call('goEvent', { id, answer: el.dataset.answer }); await reload(); },
+    async eventMenu(el, id) { const k = await menu([el.dataset.mine ? ['del', 'حذف المناسبة'] : ['report', 'بلاغ عن المناسبة']]); if (k === 'report') await report('event', id); if (k === 'del' && await ask('تحذف المناسبة؟', 'حذف')) { await call('deleteEvent', { id }); back(); } },
+    newItem() { modal(`<form class="col" data-f="item"><h2>إعلان جديد</h2><div class="pick"></div><div class="row">${photoButton('صورة الحاجة')}<span class="mute">ضيف صورة</span></div><label>بتبيع إيه؟<input name="title" maxlength="80" autocomplete="off" required></label><div class="row"><label class="grow">السعر<input name="price" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="0 لو مجاني" required></label><label>العملة<select name="money"><option value="SAR">ريال</option><option value="EGP">جنيه</option></select></label></div><label>المدينة<input name="city" maxlength="40" autocomplete="address-level2" required></label><label>الوصف (اختياري)<textarea name="text" rows="3" maxlength="1000"></textarea></label><p class="mute">الإعلان بيظهر لكل المستخدمين لمدة 90 يوم. متكتبش رقمك هنا، الناس هتكلمك من التطبيق.</p><button class="btn">انشر الإعلان</button></form>`); },
+    async mineItems(_, id) { memo.mine = !!id; await reload(); },
+    async moreItems(el) { el.outerHTML = await results.market($('[data-search]')?.value ?? '', Number(el.dataset.before)); },
+    async soldItem(el, id) { await call('soldItem', { id, sold: !!el.dataset.sold }); await reload(); },
+    async deleteItem(_, id) { if (await ask('تحذف الإعلان؟', 'حذف')) { await call('deleteItem', { id }); back(); } },
+    async askSeller(_, id) { await go('room', { id: (await call('askSeller', { id })).id }); },
+    async itemMenu(_, id) { if (await menu([['report', 'بلاغ عن الإعلان']])) await report('item', id); },
+  };
+
+  const F = {
+    async poll(f, v) { await call('createPost', { text: v.text, audience: v.audience, space: f.dataset.space ? Number(f.dataset.space) : null, poll: [v.o1, v.o2, v.o3, v.o4] }); close(f); toast('الاستطلاع اتنشر'); await reload(); },
+    async answer(f, v) { await call('createPost', { text: v.text, audience: v.audience, question: true }); toast('إجابتك اتنشرت'); await reload(); },
+    async room(f, v) { const { id } = await call('createRoom', { name: v.name, users: chosen(f) }); close(f); await go('room', { id }); },
+    async roomAdd(f) { await call('roomAdd', { id: Number(f.dataset.id), users: chosen(f) }); close(f); await reload(); },
+    async event(f, v) { const { id } = await call('createEvent', { ...v, at: new Date(v.at).getTime() }); close(f); await go('event', { id }); },
+    async item(f, v) {
+      const n = digits(v.price).replace(/[,٬\s]/g, ''); if (!/^\d+$/.test(n)) throw new Error('اكتب السعر بالأرقام بس');
+      const { id } = await call('createItem', { title: v.title, text: v.text, city: v.city, money: v.money, price: Number(n), media: await uploadPick(f) }); close(f); await go('item', { id });
+    },
+  };
+  return { poll, asked, today, shortcuts, birthFields, birthValue, birthText, results, screens, H, F };
+}

@@ -41,7 +41,7 @@ const sees = async (p, id) => { try { await p.do('post', { id }); return true; }
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 let a, b, c, boss;
 
-test('the pages have no syntax errors', () => { for (const f of ['app.js', 'calls.js', 'backend.js']) assert.equal(spawnSync(process.execPath, ['--check', path.join(import.meta.dirname, 'public', f)]).status, 0, f); });
+test('the pages have no syntax errors', () => { for (const f of ['app.js', 'calls.js', 'backend.js', 'more.js']) assert.equal(spawnSync(process.execPath, ['--check', path.join(import.meta.dirname, 'public', f)]).status, 0, f); });
 
 test('accounts', async () => {
   a = await join('aaa'); b = await join('bbb'); c = await join('ccc'); boss = await join('boss');
@@ -302,6 +302,62 @@ test('taking back a message, and a stopped account coming back', async () => {
   await q.do('report', { kind: 'user', ref: p.id }); await boss.do('resolve', { id: (await boss.do('reports')).find((x) => x.kind === 'user' && x.ref === p.id).id, remove: true }); await p.no(401, 'me');
   await q.no(403, 'stopped'); await q.no(403, 'restore', { user: p.id }); assert.ok((await boss.do('stopped')).some((u) => u.id === p.id)); await boss.do('restore', { user: p.id });
   await p.do('login', { username: 'dd1', password: 'password-1' }); assert.equal((await p.do('me')).id, p.id);
+});
+
+test('group chats', async () => {
+  const p = await join('gg1'), q = await join('gg2'), z = await join('gg3'), out = await join('gg4'); await befriend(p, q); await befriend(p, z); const get = async (who, id) => (await fetch(base + 'media/' + id, { headers: { cookie: who.cookie } })).status;
+  await p.no(403, 'createRoom', { name: 'g', users: [q.id, out.id] }); await p.no(400, 'createRoom', { name: 'g', users: [] }); const { id } = await p.do('createRoom', { name: 'g', users: [q.id] });
+  await p.do('roomSend', { room: id, text: 'before z' }); await p.do('roomAdd', { id, users: [z.id] }); await q.no(403, 'roomAdd', { id, users: [z.id] });
+  assert.equal((await q.do('rooms'))[0].unread, 1); assert.equal((await q.do('me')).chats, 1); assert.equal((await z.do('rooms'))[0].unread, 0);
+  for (const [n, x] of [['room', { id }], ['roomSend', { room: id, text: 'x' }], ['roomAdd', { id, users: [] }], ['roomName', { id, name: 'x' }], ['roomRemove', { id }]]) await out.no(404, n, x);
+  const pic = (await q.raw('upload', PNG)).data.id; await q.do('roomSend', { room: id, type: 'image', media: pic }); assert.deepEqual([await get(p, pic), await get(z, pic), await get(out, pic), await get(boss, pic)], [200, 200, 404, 404]);
+  let r = await z.do('room', { id }); assert.deepEqual([r.people.length, r.messages.length, r.mine], [3, 2, false]); assert.equal((await z.do('me')).chats, 0);
+  // Reports, taking back, blocking
+  const m = r.messages[1]; await q.no(404, 'report', { kind: 'room', ref: m.id }); await out.no(404, 'report', { kind: 'room', ref: m.id }); await z.do('report', { kind: 'room', ref: m.id }); assert.equal(await get(boss, pic), 200);
+  await z.no(404, 'deleteRoomMessage', { id: m.id }); await q.do('deleteRoomMessage', { id: m.id }); assert.equal((await z.do('room', { id })).messages.length, 1); assert.equal(await get(z, pic), 404);
+  const rep = (await boss.do('reports')).find((x) => x.kind === 'room'); assert.equal(rep.target.name, 'gg2'); await boss.do('resolve', { id: rep.id }); assert.equal(await get(boss, pic), 404);
+  await z.do('block', { user: p.id, on: true }); assert.equal((await z.do('room', { id })).messages.length, 0); await z.do('block', { user: p.id, on: false });
+  // The owner leaves with the account, and the group goes on
+  await q.no(403, 'roomRemove', { id, user: z.id }); await p.do('deleteAccount', { password: 'password-1' }); r = await q.do('room', { id }); assert.deepEqual([r.mine, r.people.length], [true, 2]);
+  await q.do('roomRemove', { id, user: z.id }); await z.no(404, 'room', { id }); await q.do('roomRemove', { id }); assert.equal((await q.do('rooms')).length, 0);
+});
+
+test('polls, question of the day and birthdays', async () => {
+  const p = await join('pp1'), q = await join('pp2'), z = await join('pp3'); await befriend(p, q);
+  await p.no(400, 'createPost', { text: 'q', poll: ['one'] }); await p.no(400, 'createPost', { text: '', poll: ['a', 'b'] }); const x = await p.do('createPost', { text: 'when?', audience: 'friends', poll: ['Thu', ' Fri ', ''] });
+  assert.deepEqual(x.options.map((o) => [o.text, o.votes]), [['Thu', 0], ['Fri', 0]]); await z.no(404, 'vote', { post: x.id, option: x.options[0].id });
+  await q.do('vote', { post: x.id, option: x.options[0].id }); const v = await q.do('vote', { post: x.id, option: x.options[1].id }); assert.deepEqual([v.options.map((o) => o.votes), v.voted], [[0, 1], x.options[1].id]);
+  const other = await p.do('createPost', { text: 'o', poll: ['a', 'b'], audience: 'public' }); await q.no(404, 'vote', { post: other.id, option: x.options[0].id });
+  let t = await q.do('today'); assert.deepEqual([t.answered, t.answers, t.birthdays.length], [false, 0, 0]);
+  const ans = await p.do('createPost', { text: 'koshary', audience: 'friends', question: true }); assert.equal(ans.ask, t.question); await p.no(400, 'createPost', { text: 'again', question: true });
+  assert.equal((await q.do('answers')).posts.length, 1); assert.equal((await z.do('today')).answers, 0);
+  const now = new Date(Date.now() + 3 * 3600000).toISOString().slice(5, 10); await p.no(400, 'setBirth', { birth: '02-31' }); await p.no(400, 'setBirth', { birth: 'x' }); await p.do('setBirth', { birth: now });
+  t = await q.do('today'); assert.deepEqual([t.birthdays[0].id, !!t.birthdays[0].wished], [p.id, false]); await q.do('send', { user: p.id, text: 'happy 🎂' }); assert.ok((await q.do('today')).birthdays[0].wished);
+  assert.equal((await z.do('today')).birthdays.length, 0); assert.equal((await z.do('profile', { id: p.id })).birth, ''); assert.equal((await q.do('profile', { id: p.id })).birth, now);
+});
+
+test('events and the market', async () => {
+  const p = await join('ee1'), q = await join('ee2'), z = await join('ee3'); await befriend(p, q); const at = Date.now() + 7200000;
+  await p.no(400, 'createEvent', { title: 'm', place: 'x', at: Date.now() - 1000 }); const { id } = await p.do('createEvent', { title: 'match', place: 'riyadh', at });
+  await z.no(404, 'event', { id }); assert.ok(!(await z.do('events')).some((e) => e.id === id)); await q.do('goEvent', { id, answer: 'yes' }); await q.no(400, 'goEvent', { id, answer: 'x' });
+  const e = await p.do('event', { id }); assert.deepEqual([e.coming, e.people.length, e.mine], [2, 2, true]); assert.equal((await q.do('today')).events[0].id, id); await q.no(403, 'deleteEvent', { id }); await p.do('deleteEvent', { id }); await q.no(404, 'event', { id });
+  const pic = (await p.raw('upload', PNG)).data.id; for (const price of [-1, 1.5, '5', null]) await p.no(400, 'createItem', { title: 't', city: 'c', price });
+  const item = await p.do('createItem', { title: 'phone', city: 'riyadh', price: 500, media: pic }); assert.ok((await z.do('items', { q: 'RIYADH' })).some((i) => i.id === item.id)); await p.no(400, 'askSeller', { id: item.id });
+  // A buyer who is not a friend can talk about the item only here, and a block ends it.
+  await z.no(403, 'send', { user: p.id, text: 'hi' }); const r = await z.do('askSeller', { id: item.id }); assert.equal((await z.do('askSeller', { id: item.id })).id, r.id); await z.do('roomSend', { room: r.id, text: 'price?' }); assert.equal((await p.do('rooms'))[0].unread, 1);
+  await q.no(404, 'room', { id: r.id }); await z.no(403, 'roomAdd', { id: r.id, users: [] }); await z.no(403, 'roomRemove', { id: r.id, user: p.id });
+  await p.do('block', { user: z.id, on: true }); await z.no(403, 'roomSend', { room: r.id, text: 'again' }); await z.no(404, 'item', { id: item.id }); await p.do('block', { user: z.id, on: false });
+  await z.no(403, 'soldItem', { id: item.id, sold: true }); await p.do('soldItem', { id: item.id, sold: true }); assert.ok(!(await z.do('items', {})).some((i) => i.id === item.id)); assert.ok((await p.do('items', { mine: true })).some((i) => i.id === item.id));
+  await z.do('report', { kind: 'item', ref: item.id }); await boss.do('resolve', { id: (await boss.do('reports')).find((x) => x.kind === 'item').id, remove: true }); await p.no(404, 'item', { id: item.id }); assert.equal((await fetch(base + 'media/' + pic, { headers: { cookie: p.cookie } })).status, 404);
+});
+
+test('daily work: birthdays, reminders and old items', async () => {
+  const { DatabaseSync } = await import('node:sqlite'), { SCHEMA, migrate, createCore } = await import('./core.js'), s = new DatabaseSync(':memory:'); s.exec('PRAGMA foreign_keys=ON;' + SCHEMA);
+  const d = { all: (q, ...x) => s.prepare(q).all(...x), get: (q, ...x) => s.prepare(q).get(...x), run: (q, ...x) => s.prepare(q).run(...x) }; migrate(d); let t = Date.UTC(2027, 2, 5, 12);
+  const core = createCore(d, { now: () => t }), one = core.createUser({ name: 'one', username: 'one' }), two = core.createUser({ name: 'two', username: 'two' }); core.call('befriend', one, { user: two, act: 'add' }); core.call('befriend', two, { user: one, act: 'add' });
+  core.call('setBirth', one, { birth: '03-05' }); core.call('createItem', one, { title: 'x', city: 'y', price: 1 }); const e = core.call('createEvent', one, { title: 'm', place: 'p', at: t + 7200000 }); core.call('goEvent', two, { id: e.id, answer: 'yes' });
+  core.cleanup(); core.cleanup(); assert.deepEqual(core.call('notes', two, {}).map((n) => n.kind).filter((k) => ['birthday', 'soon'].includes(k)).sort(), ['birthday', 'soon']);
+  t += 91 * 86400000; core.cleanup(); assert.equal(core.call('items', two, {}).length, 0); assert.equal(d.get('SELECT COUNT(*) n FROM events').n, 0);
 });
 
 test('numbers for the admin', async () => {

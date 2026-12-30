@@ -1,5 +1,6 @@
 import { backend } from './backend.js';
 import { createCalls } from './calls.js';
+import { createMoreUI } from './more.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
@@ -22,7 +23,7 @@ const PATHS = {
   browse: '<circle cx="12" cy="12" r="9"/><path d="M15.500 8.500l-2 5-5 2 2-5z"/>',
   bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4"/>', search: '<circle cx="11" cy="11" r="6"/><path d="M16 16l5 5"/>',
   back: '<path d="M5 12h14M13 6l6 6-6 6"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.500"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
-  photo: '<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M4 17l5-5 4 4 3-3 4 4"/><circle cx="15" cy="9.500" r="1"/>', send: '<path d="M20 4L3 11l7 3 3 7z"/>', plus: '<path d="M12 5v14M5 12h14"/>', smile: '<circle cx="12" cy="12" r="9"/><path d="M8 14.500a4.500 4.500 0 0 0 8 0M9 9.500h.01M15 9.500h.01"/>', play: '<path d="M8 5l11 7-11 7z"/>', pause: '<path d="M8 5v14M16 5v14"/>', gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  photo: '<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M4 17l5-5 4 4 3-3 4 4"/><circle cx="15" cy="9.500" r="1"/>', send: '<path d="M20 4L3 11l7 3 3 7z"/>', plus: '<path d="M12 5v14M5 12h14"/>', smile: '<circle cx="12" cy="12" r="9"/><path d="M8 14.500a4.500 4.500 0 0 0 8 0M9 9.500h.01M15 9.500h.01"/>', poll: '<path d="M5 20v-7M12 20V4M19 20v-10"/>', play: '<path d="M8 5l11 7-11 7z"/>', pause: '<path d="M8 5v14M16 5v14"/>', gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   phone: '<path d="M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/>', video: '<rect x="3" y="6" width="12" height="12" rx="3"/><path d="M15 11l6-4v10l-6-4z"/>', mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>', flip: '<path d="M4 11a8 8 0 0 1 14-5l2 2M20 4v4h-4M20 13a8 8 0 0 1-14 5l-2-2M4 20v-4h4"/>',
   sound: '<path d="M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6"/>',
 };
@@ -96,7 +97,7 @@ function card(p) {
     <div class="grow"><button class="who" data-a="${p.spaceKind === 'page' ? 'space' : 'profile'}" data-id="${p.spaceKind === 'page' ? p.space : p.user}">${esc(p.spaceKind === 'page' ? p.spaceName : p.name)}</button>
     <div class="mute">${p.space && p.spaceKind === 'group' ? `<button data-a="space" data-id="${p.space}" style="text-decoration:underline">${place(p)}</button>` : p.space ? 'صفحة' : place(p)}، ${ago(p.created)}</div></div>
     <button class="ico" data-a="postMenu" data-id="${p.id}" aria-label="خيارات المنشور">${icon('more')}</button></div>
-    ${p.text ? `<p class="text">${esc(p.text)}</p>` : ''}
+    ${more.asked(p)}${p.text ? `<p class="text">${esc(p.text)}</p>` : ''}${more.poll(p)}
     ${p.media ? (p.kind === 'reel' ? `<video src="${esc(backend.media(p.media))}" controls playsinline preload="metadata"></video>` : `<img src="${esc(backend.media(p.media))}" alt="صورة من ${esc(p.name)}" loading="lazy">`) : ''}
     <button class="sum" data-a="who" data-id="${p.id}" aria-label="مين تفاعل" ${p.likes ? '' : 'hidden'}>${likeSum(p)}</button>
     <div class="acts"><button data-a="like" data-id="${p.id}" aria-pressed="${!!p.liked}">${likeLabel(p)}</button><button class="more" data-a="react" data-id="${p.id}" aria-label="تفاعل تاني">${icon('smile')}</button>
@@ -108,7 +109,7 @@ function posts(list, empty, more = true) {
 }
 const composer = (space) => `<form class="card composer" data-f="post" ${space ? `data-space="${space}"` : ''}>
   <textarea name="text" rows="2" maxlength="3000" aria-label="منشور جديد" placeholder="بتفكر في إيه؟"></textarea><div class="pick"></div>
-  <div class="row">${photoButton()}${space ? '<span class="grow"></span>' : `<select name="audience" aria-label="مين يشوف المنشور">${Object.entries(AUDIENCE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>`}<button class="btn">انشر</button></div></form>`;
+  <div class="row">${photoButton()}${backend.demo ? '' : `<button type="button" class="ico" style="background:var(--bg)" data-a="newPoll" ${space ? `data-id="${space}"` : ''} aria-label="استطلاع رأي">${icon('poll')}</button>`}${space ? '<span class="grow"></span>' : `<select name="audience" aria-label="مين يشوف المنشور">${Object.entries(AUDIENCE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>`}<button class="btn">انشر</button></div></form>`;
 const person = (u, right) => `<div class="card row"><button data-a="profile" data-id="${u.id}" class="row grow" style="text-align:start">${av(u)}<span class="grow"><b class="who">${esc(u.name)}</b><br><bdi class="mute">@${esc(u.username)}</bdi></span></button>${right}</div>`;
 const relation = (u) => ({
   friend: `<button class="btn soft" data-a="friend" data-id="${u.id}" data-act="remove">أصحاب</button>`,
@@ -121,15 +122,15 @@ const searchBox = (value, placeholder) => `<input type="search" data-search valu
 // ---- screens: each returns { title, html, ... } ----
 const screens = {
   async home() {
-    const [feed, st] = await Promise.all([call('feed', { circle: memo.circle }), call('stories')]);
+    const [feed, st, now] = await Promise.all([call('feed', { circle: memo.circle }), call('stories'), backend.demo || memo.circle !== 'all' ? null : call('today')]);
     const mine = st.find((s) => s.user === me.id);
     return { root: true, brand: true, html: `<div class="stories"><button class="add" data-a="newStory">${`<span class="av">${icon('plus')}</span>`}<span>ستوري جديد</span></button>
       ${st.map((s) => `<button class="${s.items.every((x) => x.seen) || s === mine ? 'seen' : ''}" data-a="story" data-id="${s.user}">${av(s, '', s.user)}<span>${s === mine ? 'قصتك' : esc(s.name)}</span></button>`).join('')}</div>
       <div class="list"><div class="tabs" role="group" aria-label="الدواير">${Object.entries({ all: 'الكل', ...CIRCLES }).map(([k, v]) => `<button data-a="circle" data-id="${k}" aria-pressed="${memo.circle === k}">${v}</button>`).join('')}</div>
-      ${/; wv\)/.test(navigator.userAgent) && !window.NoorPhone ? '<p class="card"><b>فيه نسخة جديدة بالإشعارات</b><br><span class="mute">افتح <bdi dir="ltr">noor-light-1.onrender.com/app</bdi> من Chrome، ونزّلها فوق النسخة دي. حسابك مش هيتمسح.</span></p>' : ''}${me.mail === 'add' ? '<button class="card" data-a="settings" style="text-align:start"><b>أكّد إيميلك</b><br><span class="mute">من غيره مش هتقدر ترجّع حسابك لو نسيت كلمة السر. اضغط هنا، دقيقة واحدة.</span></button>' : ''}${composer()}<div class="col" id="posts">${posts(feed, memo.circle === 'all' ? 'لسه مفيش منشورات. اكتب أول منشور، أو دوّر على أصحابك من علامة البحث.' : 'مفيش منشورات في الدايرة دي. افتح حساب أي صاحب ليك وحطه في الدايرة.')}</div></div>` };
+      ${/; wv\)/.test(navigator.userAgent) && !window.NoorPhone ? '<p class="card"><b>فيه نسخة جديدة بالإشعارات</b><br><span class="mute">افتح <bdi dir="ltr">noor-light-1.onrender.com/app</bdi> من Chrome، ونزّلها فوق النسخة دي. حسابك مش هيتمسح.</span></p>' : ''}${me.mail === 'add' ? '<button class="card" data-a="settings" style="text-align:start"><b>أكّد إيميلك</b><br><span class="mute">من غيره مش هتقدر ترجّع حسابك لو نسيت كلمة السر. اضغط هنا، دقيقة واحدة.</span></button>' : ''}${now ? more.today(now) : ''}${composer()}<div class="col" id="posts">${posts(feed, memo.circle === 'all' ? 'لسه مفيش منشورات. اكتب أول منشور، أو دوّر على أصحابك من علامة البحث.' : 'مفيش منشورات في الدايرة دي. افتح حساب أي صاحب ليك وحطه في الدايرة.')}</div></div>` };
   },
   async browse() {
-    return { root: true, title: 'تصفح', html: `<div class="list">${searchBox(memo.find, 'دوّر على ناس وجروبات ومنشورات')}<div class="col" id="results">${await results.browse(memo.find)}</div></div>` };
+    return { root: true, title: 'تصفح', html: `<div class="list">${backend.demo ? '' : more.shortcuts}${searchBox(memo.find, 'دوّر على ناس وجروبات ومنشورات')}<div class="col" id="results">${await results.browse(memo.find)}</div></div>` };
   },
   async reels() {
     const list = await call('reels'); list.forEach((p) => memo.feed.set(p.id, p));
@@ -150,18 +151,19 @@ const screens = {
       ${s.canPost ? composer(s.id) : ''}<div class="col" id="posts">${s.locked ? '<p class="empty">الجروب ده خاص. المنشورات بتظهر للأعضاء بس.</p>' : posts(s.posts, 'لسه مفيش منشورات هنا.')}</div></div>` };
   },
   async chats() {
-    const list = await call('chats');
-    return { root: true, title: 'المحادثات', right: `<button class="btn" data-a="friends">${icon('plus')}محادثة</button>`, html: list.length ? `<div>${list.map((c) => `<button class="chatrow ${c.unread ? 'new' : ''}" data-a="chat" data-id="${c.id}">${av(c)}<span class="grow"><b>${esc(c.name)}</b><p>${c.mine ? 'إنت: ' : ''}${esc(c.text || { image: 'صورة', voice: 'رسالة صوتية' }[c.type] || '')}</p></span><span style="text-align:end"><span class="mute">${ago(c.created)}</span>${c.unread ? `<br><span class="count" style="display:inline-block">${num(c.unread)}</span>` : ''}</span></button>`).join('')}</div>` : '<p class="empty">لسه مفيش محادثات. اختار صاحب وابدأ الكلام.</p>' };
+    const [direct, rooms] = await Promise.all([call('chats'), backend.demo ? [] : call('rooms')]), list = [...direct, ...rooms.map((r) => ({ ...r, room: true }))].sort((a, b) => b.created - a.created);
+    me.chats = list.filter((c) => c.unread).length;
+    return { root: true, title: 'المحادثات', right: `${backend.demo ? '' : '<button class="btn" data-a="newRoom">جروب</button>'}<button class="btn" data-a="friends">محادثة</button>`, html: list.length ? `<div>${list.map((c) => `<button class="chatrow ${c.unread ? 'new' : ''}" data-a="${c.room ? 'room' : 'chat'}" data-id="${c.id}">${av(c)}<span class="grow"><b>${esc(c.name)}</b>${c.room ? `<span class="mute"> ${c.item ? 'إعلان' : 'جروب'}</span>` : ''}<p>${c.mine ? 'إنت: ' : c.who ? esc(c.who) + ': ' : ''}${esc(c.text || { image: 'صورة', voice: 'رسالة صوتية' }[c.type] || (c.room ? 'لسه مفيش رسايل' : ''))}</p></span><span style="text-align:end"><span class="mute">${ago(c.created)}</span>${c.unread ? `<br><span class="count" style="display:inline-block">${num(c.unread)}</span>` : ''}</span></button>`).join('')}</div>` : '<p class="empty">لسه مفيش محادثات. اختار صاحب وابدأ الكلام.</p>' };
   },
   async chat({ id }) {
     const c = await call('chat', { user: id });
-    return { title: c.user.name, left: av(c.user), titleTo: id, bottom: true, right: c.canSend && !backend.demo ? `<button class="ico" data-a="ring" data-id="${id}" aria-label="مكالمة صوتية">${icon('phone')}</button><button class="ico" data-a="ring" data-id="${id}" data-video="1" aria-label="مكالمة فيديو">${icon('video')}</button>` : '', after: () => { peers.set(id, c.user); }, html: `<div class="msgs">${c.messages.length ? c.messages.map((m) => `<div class="msg ${m.mine ? 'me' : ''}">${bubble(m)}<small>${Date.now() - m.created > 86400000 ? ago(m.created) + '، ' : ''}${clock(m.created)}${m.mine && m.seen ? '، اتشافت' : ''}${backend.demo ? '' : `<button class="flag" data-a="messageMenu" data-id="${m.id}" ${m.mine ? 'data-mine="1"' : ''} aria-label="خيارات الرسالة">${icon('more')}</button>`}</small></div>`).join('') : '<p class="empty">ابدأ المحادثة برسالة.</p>'}</div>`,
-      bar: c.canSend ? `<form class="send chatbar" data-f="message" data-id="${id}">${backend.demo ? '' : `<label class="ico" title="صورة">${icon('photo')}<input type="file" accept="image/*" data-chatpic aria-label="ابعت صورة"></label>`}<input name="text" id="msg" maxlength="2000" autocomplete="off" placeholder="اكتب رسالة" aria-label="رسالة">${backend.demo ? '' : `<button type="button" class="btn mic" data-a="record" data-id="${id}" aria-label="رسالة صوتية">${icon('mic')}</button>`}<button class="btn go" aria-label="إرسال">${icon('send')}</button></form>` : '<p class="mute" style="text-align:center">الرسايل بين الأصحاب بس.</p>' };
+    return { title: c.user.name, left: av(c.user), titleTo: id, bottom: true, right: c.canSend && !backend.demo ? `<button class="ico" data-a="ring" data-id="${id}" aria-label="مكالمة صوتية">${icon('phone')}</button><button class="ico" data-a="ring" data-id="${id}" data-video="1" aria-label="مكالمة فيديو">${icon('video')}</button>` : '', after: () => { peers.set(id, c.user); }, html: `<div class="msgs">${c.messages.length ? c.messages.map((m) => msgRow(m)).join('') : '<p class="empty">ابدأ المحادثة برسالة.</p>'}</div>`,
+      bar: c.canSend ? chatBar(`data-id="${id}"`) : '<p class="mute" style="text-align:center">الرسايل بين الأصحاب بس.</p>' };
   },
   async profile({ id }) {
     const u = await call('profile', { id: id ?? me.id });
     return { root: !id, title: u.mine ? 'حسابي' : u.name, right: u.mine ? `<button class="ico" data-a="settings" aria-label="الإعدادات">${icon('gear')}</button>` : `<button class="ico" data-a="userMenu" data-id="${u.id}" aria-label="خيارات">${icon('more')}</button>`,
-      html: `<div class="hero">${av(u, 'big')}<h1>${esc(u.name)}</h1><bdi class="mute">@${esc(u.username)}</bdi>${u.bio ? `<p class="text">${esc(u.bio)}</p>` : ''}
+      html: `<div class="hero">${av(u, 'big')}<h1>${esc(u.name)}</h1><bdi class="mute">@${esc(u.username)}</bdi>${u.bio ? `<p class="text">${esc(u.bio)}</p>` : ''}${u.birth ? `<p class="mute">🎂 ${more.birthText(u.birth)}</p>` : ''}
         <div class="row">${u.mine ? `<button class="btn" data-a="editProfile">تعديل الحساب</button><button class="btn soft" data-a="friends">أصحابي ${num(u.friends)}</button>${backend.demo ? '' : '<button class="btn soft" data-a="invite">ادعي أصحابك</button>'}` : `${relation(u)}${u.relation === 'friend' ? `<button class="btn" data-a="chat" data-id="${u.id}">رسالة</button>` : ''}`}</div></div>
       <div class="list">${u.relation === 'friend' ? `<label class="card">${esc(u.name)} في دايرة<select data-circle="${u.id}">${Object.entries({ '': 'من غير دايرة', ...CIRCLES }).map(([k, v]) => `<option value="${k}" ${u.circle === k ? 'selected' : ''}>${v}</option>`).join('')}</select><span class="mute">الدايرة بتحدد مين يشوف منشوراتك، والاختيار ده مش بيظهر لحد غيرك.</span></label>` : ''}
       <div class="col" id="posts">${posts(u.posts, u.mine ? 'لسه منشرتش حاجة.' : 'مفيش منشورات متاحة ليك.')}</div></div>` };
@@ -175,8 +177,9 @@ const screens = {
   async post({ id }) { return { title: 'المنشور', html: `<div class="list">${posts([await call('post', { id })], '')}</div>`, after: () => H.comments($('[data-a=comments]')) }; },
   async notes() {
     const list = await call('notes'); me.notes = 0;
-    const say = { like: 'تفاعل مع منشورك', comment: 'علّق على منشورك', reply: 'رد على تعليقك', friendAsk: 'بعتلك طلب صداقة', friendOk: 'قبل طلب الصداقة', joinAsk: 'عايز ينضم لجروب', joinOk: 'قبل انضمامك لجروب', missed: 'اتصل بيك ومردتش', report: 'بعت بلاغ محتاج مراجعتك' };
-    return { title: 'الإشعارات', html: list.length ? list.map((n) => `<button class="chatrow ${n.seen ? '' : 'new'}" data-a="${n.kind.startsWith('join') ? 'space' : n.kind.startsWith('friend') ? 'profile' : n.kind === 'missed' ? 'chat' : n.kind === 'report' ? 'reports' : 'post'}" data-id="${n.ref}">${av(n, '', n.actor)}<span class="grow"><b>${esc(n.name)}</b> ${say[n.kind]}${n.spaceName ? ' ' + esc(n.spaceName) : ''}<br><span class="mute">${ago(n.created)}</span></span></button>`).join('') : '<p class="empty">مفيش إشعارات جديدة.</p>' };
+    const say = { like: 'تفاعل مع منشورك', comment: 'علّق على منشورك', reply: 'رد على تعليقك', friendAsk: 'بعتلك طلب صداقة', friendOk: 'قبل طلب الصداقة', joinAsk: 'عايز ينضم لجروب', joinOk: 'قبل انضمامك لجروب', missed: 'اتصل بيك ومردتش', report: 'بعت بلاغ محتاج مراجعتك', roomAdd: 'ضافك لجروب دردشة', coming: 'جاي مناسبتك', soon: 'مناسبته قربت', birthday: 'عيد ميلاده النهارده 🎂' };
+    const opens = { like: 'post', comment: 'post', reply: 'post', friendAsk: 'profile', friendOk: 'profile', joinAsk: 'space', joinOk: 'space', missed: 'chat', report: 'reports', roomAdd: 'room', coming: 'event', soon: 'event', birthday: 'profile' };
+    return { title: 'الإشعارات', html: list.length ? list.map((n) => `<button class="chatrow ${n.seen ? '' : 'new'}" data-a="${opens[n.kind]}" data-id="${n.kind === 'birthday' ? n.actor : n.ref}">${av(n, '', n.actor)}<span class="grow"><b>${esc(n.name)}</b> ${say[n.kind]}${n.spaceName ? ' ' + esc(n.spaceName) : ''}<br><span class="mute">${ago(n.created)}</span></span></button>`).join('') : '<p class="empty">مفيش إشعارات جديدة.</p>' };
   },
   async settings() {
     const [blocked, acc] = await Promise.all([call('blockedList'), backend.demo ? null : call('account')]);
@@ -204,9 +207,9 @@ const screens = {
       <p class="mute">أعداد بس. مش بيظهر هنا مين عمل إيه ولا كلام الناس.</p></div>` };
   },
   async reports() {
-    const [list, stopped] = await Promise.all([call('reports'), call('stopped')]), kinds = { post: 'منشور', comment: 'تعليق', user: 'حساب', message: 'رسالة خاصة من' };
-    return { title: 'البلاغات', html: `<div class="list">${list.map((r) => `<div class="card col"><div><b>${kinds[r.kind]} ${esc(r.target?.name ?? 'اتحذف')}</b><p class="mute">بلاغ من ${esc(r.reporter)}، ${ago(r.created)}</p></div>${r.kind === 'message' ? (r.target ? `<div class="msg" style="background:var(--bg);align-self:stretch;max-width:100%">${bubble(r.target)}</div>` : '') : r.target?.text ? `<p class="text">${esc(r.target.text)}</p>` : ''}${r.kind !== 'message' && r.target?.media ? (r.target.type === 'reel' ? `<video controls playsinline src="${esc(backend.media(r.target.media))}" style="max-height:240px"></video>` : `<img src="${esc(backend.media(r.target.media))}" alt="المحتوى المبلغ عنه" style="max-width:100%;max-height:240px;object-fit:contain">`) : ''}${r.reason ? `<p>السبب: ${esc(r.reason)}</p>` : ''}
-      <div class="row"><button class="btn bad grow" data-a="resolve" data-id="${r.id}" data-remove="1">${r.kind === 'user' ? 'إيقاف الحساب' : 'حذف'}</button><button class="btn soft grow" data-a="resolve" data-id="${r.id}">تجاهل</button></div>${r.kind === 'message' && r.target ? `<button class="btn soft" data-a="resolve" data-id="${r.id}" data-stop="1">إيقاف حساب المرسل</button>` : ''}</div>`).join('') || '<p class="empty">مفيش بلاغات مفتوحة.</p>'}${stopped.length ? `<h2>حسابات موقوفة</h2>${stopped.map((u) => `<div class="card row">${av(u)}<span class="grow"><b class="who">${esc(u.name)}</b><br><bdi class="mute">@${esc(u.username)}</bdi></span><button class="btn soft" data-a="restore" data-id="${u.id}">رجّعه</button></div>`).join('')}` : ''}</div>` };
+    const [list, stopped] = await Promise.all([call('reports'), call('stopped')]), kinds = { post: 'منشور', comment: 'تعليق', user: 'حساب', message: 'رسالة خاصة من', room: 'رسالة في جروب من', item: 'إعلان من', event: 'مناسبة من' }, isMsg = (r) => r.kind === 'message' || r.kind === 'room';
+    return { title: 'البلاغات', html: `<div class="list">${list.map((r) => `<div class="card col"><div><b>${kinds[r.kind]} ${esc(r.target?.name ?? 'اتحذف')}</b><p class="mute">بلاغ من ${esc(r.reporter)}، ${ago(r.created)}</p></div>${isMsg(r) ? (r.target ? `<div class="msg" style="background:var(--bg);align-self:stretch;max-width:100%">${bubble(r.target)}</div>` : '') : r.target?.text ? `<p class="text">${esc(r.target.text)}</p>` : ''}${!isMsg(r) && r.target?.media ? (r.target.type === 'reel' ? `<video controls playsinline src="${esc(backend.media(r.target.media))}" style="max-height:240px"></video>` : `<img src="${esc(backend.media(r.target.media))}" alt="المحتوى المبلغ عنه" style="max-width:100%;max-height:240px;object-fit:contain">`) : ''}${r.reason ? `<p>السبب: ${esc(r.reason)}</p>` : ''}
+      <div class="row"><button class="btn bad grow" data-a="resolve" data-id="${r.id}" data-remove="1">${r.kind === 'user' ? 'إيقاف الحساب' : 'حذف'}</button><button class="btn soft grow" data-a="resolve" data-id="${r.id}">تجاهل</button></div>${['message', 'room', 'item', 'event'].includes(r.kind) && r.target ? `<button class="btn soft" data-a="resolve" data-id="${r.id}" data-stop="1">إيقاف حساب صاحبها</button>` : ''}</div>`).join('') || '<p class="empty">مفيش بلاغات مفتوحة.</p>'}${stopped.length ? `<h2>حسابات موقوفة</h2>${stopped.map((u) => `<div class="card row">${av(u)}<span class="grow"><b class="who">${esc(u.name)}</b><br><bdi class="mute">@${esc(u.username)}</bdi></span><button class="btn soft" data-a="restore" data-id="${u.id}">رجّعه</button></div>`).join('')}` : ''}</div>` };
   },
 };
 const joinLabel = (s) => s.kind === 'page' ? (s.status ? 'متابَعة' : 'متابعة') : s.status === 'ok' ? 'عضو' : s.status ? 'الطلب اتبعت' : 'انضم';
@@ -225,6 +228,10 @@ const results = {
 };
 
 // ---- photos and voice in chat ----
+const msgRow = (m, room) => `<div class="msg ${m.mine ? 'me' : ''}">${room && !m.mine ? `<button class="from" data-a="profile" data-id="${m.user}">${esc(m.name)}</button>` : ''}${bubble(m)}<small>${Date.now() - m.created > 86400000 ? ago(m.created) + '، ' : ''}${clock(m.created)}${m.mine && m.seen ? '، اتشافت' : ''}${backend.demo ? '' : `<button class="flag" data-a="${room ? 'roomMessageMenu' : 'messageMenu'}" data-id="${m.id}" ${m.mine ? 'data-mine="1"' : ''} aria-label="خيارات الرسالة">${icon('more')}</button>`}</small></div>`;
+// `to` says who receives it: data-id for a friend, data-room for a group.
+const chatBar = (to) => `<form class="send chatbar" data-f="message" ${to}>${backend.demo ? '' : `<label class="ico" title="صورة">${icon('photo')}<input type="file" accept="image/*" data-chatpic aria-label="ابعت صورة"></label>`}<input name="text" id="msg" maxlength="2000" autocomplete="off" placeholder="اكتب رسالة" aria-label="رسالة">${backend.demo ? '' : `<button type="button" class="btn mic" data-a="record" ${to} aria-label="رسالة صوتية">${icon('mic')}</button>`}<button class="btn go" aria-label="إرسال">${icon('send')}</button></form>`;
+const sendTo = ({ dataset: d }, x) => d.room ? call('roomSend', { room: Number(d.room), ...x }) : call('send', { user: Number(d.id), ...x });
 const mmss = (s) => num(Math.floor(s / 60)) + ':' + num(Math.floor(s % 60)).padStart(2, '٠');
 const bubble = (m) => (m.type === 'image' ? `<button class="chatpic" data-a="zoom" data-id="${esc(m.media)}" aria-label="افتح الصورة"><img src="${esc(backend.media(m.media))}" alt="صورة في المحادثة"></button>`
   : m.type === 'voice' ? `<span class="voice" data-voice="${esc(m.media)}" data-secs="${m.secs}"><button class="ico" data-a="voice" data-id="${esc(m.media)}" aria-label="شغّل الرسالة الصوتية">${icon('play')}</button><i><b></b></i><time>${mmss(m.secs)}</time></span>` : '') + (m.text ? `<span class="text">${esc(m.text)}</span>` : '');
@@ -264,7 +271,7 @@ async function recordVoice(to) {
       d.dataset.sending = 1; b.disabled = true;
       try {
         if (rec.state !== 'inactive') rec.stop(); await stopped; $('[role=status]', d).textContent = 'بيتبعت…';
-        await call('send', { user: to, type: 'voice', secs, media: await backend.upload(file) }); d.close(); await draw({ keep: true, end: true });
+        await sendTo(to, { type: 'voice', secs, media: await backend.upload(file) }); d.close(); await draw({ keep: true, end: true });
       } catch (er) { $('[role=status]', d).textContent = 'متبعتتش، جرّب تاني'; throw er; } finally { delete d.dataset.sending; b.disabled = false; }
     });
   });
@@ -315,7 +322,7 @@ window.noorBack = () => {
   return true;
 };
 // The Android app opens the page a notification is about, and hands over the phone's notification address.
-const goes = { chat: 'chat', post: 'post', profile: 'profile', space: 'space' };
+const goes = { room: 'room', event: 'event', chat: 'chat', post: 'post', profile: 'profile', space: 'space' };
 window.noorGo = (name, id) => { if (!me || calls.active()) return; document.querySelectorAll('dialog[open]').forEach((d) => d.close()); if (goes[name] && Number.isSafeInteger(id) && id > 0) go(goes[name], { id }).catch(() => {}); };
 window.noorToken = (token) => { if (me) backend.auth('device', { token }).catch(() => {}); };
 const phoneReady = () => { try { window.NoorPhone?.ready(); } catch { /* an older app */ } };
@@ -364,7 +371,7 @@ async function enter() {
   if (me.mail === 'must') return void await confirmGate();
   stack = [{ name: 'home' }]; memo.feed.clear(); await draw();
   let timer; // several events close together cause one refresh
-  backend.listen((type) => { if (type.startsWith('version:')) { if (version && version !== type) { stale = true; renew(); } version = type; return; } if (type.startsWith('{')) { hush(); return void calls.receive(JSON.parse(type)); } clearTimeout(timer); timer = setTimeout(() => { if (!me) return; refreshMe().catch(() => {}); const at = stack.at(-1).name; if ((type !== 'note' && at === 'chat') || (at === 'chats' && type === 'message')) draw({ keep: true }); }, 150); });
+  backend.listen((type) => { if (type.startsWith('version:')) { if (version && version !== type) { stale = true; renew(); } version = type; return; } if (type.startsWith('{')) { hush(); return void calls.receive(JSON.parse(type)); } clearTimeout(timer); timer = setTimeout(() => { if (!me) return; refreshMe().catch(() => {}); const at = stack.at(-1).name; if ((type !== 'note' && (at === 'chat' || at === 'room')) || (at === 'chats' && type === 'message')) draw({ keep: true }); }, 150); });
   phoneReady(); visit();
 }
 
@@ -473,7 +480,7 @@ const H = {
     modal(`<form class="col" data-f="reel"><h2>لمحة جديدة</h2><label class="btn soft">${icon('reels')}اختار فيديو<input type="file" accept="video/mp4,video/webm,video/quicktime" data-pick></label><div class="pick"></div><label>وصف قصير<textarea name="text" rows="2" maxlength="3000"></textarea></label><label>مين يشوفها<select name="audience">${Object.entries(AUDIENCE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label><button class="btn">انشر</button></form>`);
   },
   editProfile() {
-    modal(`<form class="col" data-f="profile"><h2>تعديل الحساب</h2><label>الاسم<input name="name" maxlength="40" required value="${esc(me.name)}"></label><label>نبذة عنك<textarea name="bio" rows="3" maxlength="200">${esc(me.bio)}</textarea></label><div class="pick"></div><div class="row">${photoButton('صورة الحساب')}<span class="mute">غيّر صورة الحساب</span></div><button class="btn">حفظ</button></form>`);
+    modal(`<form class="col" data-f="profile"><h2>تعديل الحساب</h2><label>الاسم<input name="name" maxlength="40" required value="${esc(me.name)}"></label><label>نبذة عنك<textarea name="bio" rows="3" maxlength="200">${esc(me.bio)}</textarea></label>${backend.demo ? '' : more.birthFields(me.birth)}<div class="pick"></div><div class="row">${photoButton('صورة الحساب')}<span class="mute">غيّر صورة الحساب</span></div><button class="btn">حفظ</button></form>`);
   },
   story: (_, id) => openStory(id),
   ring: (el, id) => (hush(), calls.start(peers.get(id), !!el.dataset.video)),
@@ -492,7 +499,7 @@ const H = {
       navigator.clipboard.writeText(words).then(() => toast('الدعوة اتنسخت'), () => { getSelection().selectAllChildren($('.text', d)); toast('اضغط نسخ من القايمة'); });
     });
   },
-  record: (_, id) => recordVoice(id),
+  record: (el) => recordVoice(el),
   async voice(_, id) { if (playing === id && !player.paused) return hush(); if (playing !== id) { player.src = backend.media(id); playing = id; } try { await player.play(); } catch (e) { if (e.name !== 'AbortError') { playing = null; showPlayer(); throw new Error('مقدرناش نشغّل التسجيل'); } } },
   zoom(_, id) { modal(`<img src="${esc(backend.media(id))}" alt="صورة في المحادثة"><form method="dialog"><button class="btn wide">إغلاق</button></form>`, 'zoom'); },
   theme(_, id) { localStorage.setItem('theme', id); document.documentElement.dataset.theme = id; return reload(); },
@@ -507,7 +514,7 @@ const H = {
   async deleteAccount() { const pw = await ask('كل منشوراتك ورسايلك وجروباتك هتتمسح ومش هترجع.', 'احذف حسابي', { label: 'كلمة السر للتأكيد', type: 'password' }); if (pw) { await backend.auth('deleteAccount', { password: pw }); gate(); toast('الحساب اتحذف'); } },
   async reset() { if (await ask('ترجّع التجربة لأولها؟ اللي كتبته هيتمسح.', 'ابدأ من الأول')) { await backend.reset(); await enter(); } },
 };
-async function report(kind, ref) { const reason = await ask(kind === 'message' ? 'بلاغ عن الرسالة. المشرف هيشوف الرسالة دي بس، مش باقي المحادثة.' : 'بلاغ', 'ابعت البلاغ', { label: 'إيه المشكلة؟ (اختياري)' }); if (reason !== null) { await call('report', { kind, ref, reason }); toast('البلاغ وصل للمشرفين'); } }
+async function report(kind, ref) { const reason = await ask(kind === 'message' || kind === 'room' ? 'بلاغ عن الرسالة. المشرف هيشوف الرسالة دي بس، مش باقي المحادثة.' : 'بلاغ', 'ابعت البلاغ', { label: 'إيه المشكلة؟ (اختياري)' }); if (reason !== null) { await call('report', { kind, ref, reason }); toast('البلاغ وصل للمشرفين'); } }
 async function block(user, name) { if (await ask(`تحظر ${name}؟ مش هتشوفوا بعض خالص.`, 'حظر')) { await call('block', { user, on: true }); toast('اتحظر'); stack = [stack[0]]; await draw(); } }
 async function drawComments(art) {
   const id = Number(art.dataset.post), box = $('.coms', art), list = await call('comments', { post: id });
@@ -530,11 +537,14 @@ const F = {
   async reel(f, v) { await call('createPost', { ...v, kind: 'reel', media: await uploadPick(f) }); f.closest('dialog').close(); toast('اللمحة اتنشرت'); await draw(); },
   async story(f, v) { await call('createStory', { text: v.text, media: await uploadPick(f), bg: Number($('.swatch[aria-pressed=true]', f).dataset.id) }); f.closest('dialog').close(); toast('الستوري اتنشر'); await reload(); },
   async space(f, v) { const { id } = await call('createSpace', { kind: memo.tab, name: v.name, about: v.about, private: !!v.private }); f.closest('dialog').close(); await go('space', { id }); },
-  async profile(f, v) { await call('updateProfile', { name: v.name, bio: v.bio, avatar: await uploadPick(f) }); f.closest('dialog').close(); await refreshMe(); await reload(); },
+  async profile(f, v) { if (!backend.demo) await call('setBirth', { birth: more.birthValue(v) }); await call('updateProfile', { name: v.name, bio: v.bio, avatar: await uploadPick(f) }); f.closest('dialog').close(); await refreshMe(); await reload(); },
   async comment(f, v) { if (!v.text.trim()) return; await call('comment', { post: Number(f.dataset.id), text: v.text, parent: f.dataset.parent ? Number(f.dataset.parent) : undefined }); const art = f.closest('.post'); await drawComments(art); $('.send input', art).focus(); },
-  async photo(f, v) { await call('send', { user: Number(f.dataset.id), type: 'image', text: v.text, media: await uploadPick(f) }); f.closest('dialog').close(); await draw({ keep: true, end: true }); },
-  async message(f, v) { if (!v.text.trim()) return; await call('send', { user: Number(f.dataset.id), text: v.text }); f.reset(); await draw(); $('#msg')?.focus(); },
+  async photo(f, v) { await sendTo(f, { type: 'image', text: v.text, media: await uploadPick(f) }); f.closest('dialog').close(); await draw({ keep: true, end: true }); },
+  async message(f, v) { if (!v.text.trim()) return; await sendTo(f, { text: v.text }); f.reset(); await draw(); $('#msg')?.focus(); },
 };
+
+const more = createMoreUI({ call, media: backend.media, esc, num, icon, av, ago, modal, ask, menu, toast, go, reload, back: () => H.back(), me: () => me, posts, person, chatBar, msgRow, searchBox, report, uploadPick, photoButton, $, memo });
+Object.assign(screens, more.screens); Object.assign(results, more.results); Object.assign(H, more.H); Object.assign(F, more.F);
 
 async function guard(fn, el) {
   if (el?.dataset.busy) return; if (el) el.dataset.busy = 1;
@@ -558,7 +568,7 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.matches('[data-pick]')) { if (t.files[0]) preview(t.form, t.files[0]); t.value = ''; }
-  if (t.matches('[data-chatpic]') && t.files[0]) { const file = t.files[0], to = t.form.dataset.id; t.value = ''; preview($('form', modal(`<form class="col" data-f="photo" data-id="${to}"><h2>ابعت صورة</h2><div class="pick"></div><label>تعليق (اختياري)<input name="text" maxlength="2000" autocomplete="off"></label><button class="btn">${icon('send')}إرسال</button></form>`)), file); }
+  if (t.matches('[data-chatpic]') && t.files[0]) { const file = t.files[0], d = t.form.dataset, to = d.room ? `data-room="${d.room}"` : `data-id="${d.id}"`; t.value = ''; preview($('form', modal(`<form class="col" data-f="photo" ${to}><h2>ابعت صورة</h2><div class="pick"></div><label>تعليق (اختياري)<input name="text" maxlength="2000" autocomplete="off"></label><button class="btn">${icon('send')}إرسال</button></form>`)), file); }
   if (t.matches('[data-circle]')) guard(async () => { await call('setCircle', { user: Number(t.dataset.circle), circle: t.value }); toast('الدايرة اتحفظت'); });
   if (t.matches('[data-switch]')) guard(async () => { backend.switchTo(Number(t.value)); await enter(); });
 });

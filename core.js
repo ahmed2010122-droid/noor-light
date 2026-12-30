@@ -2,6 +2,8 @@
 // It only needs a small database object: { all(sql, ...args), get(sql, ...args), run(sql, ...args) }.
 // The server uses it with a SQLite file. The browser demo uses the same file with an in-memory SQLite.
 
+import { MORE, createMore } from './more.js';
+
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, name TEXT NOT NULL, pass TEXT NOT NULL DEFAULT '', bio TEXT NOT NULL DEFAULT '', avatar TEXT, admin INTEGER NOT NULL DEFAULT 0, banned INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
@@ -34,13 +36,14 @@ CREATE INDEX IF NOT EXISTS messages_ba ON messages(b,a);
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, actor INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, ref INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS notes_user ON notes(user);
 CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, ref INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
-`;
+` + MORE;
 
 // Columns added after the first release. Runs at every start and only adds what is missing.
 export function migrate(db) {
-  for (const [table, column, type] of [['messages', 'media', 'TEXT'], ['messages', 'type', "TEXT NOT NULL DEFAULT ''"], ['messages', 'secs', 'INTEGER NOT NULL DEFAULT 0'], ['messages', 'gone', 'INTEGER NOT NULL DEFAULT 0'], ['likes', 'kind', "TEXT NOT NULL DEFAULT 'light'"], ['comments', 'parent', 'INTEGER REFERENCES comments(id) ON DELETE CASCADE']])
+  for (const [table, column, type] of [['messages', 'media', 'TEXT'], ['messages', 'type', "TEXT NOT NULL DEFAULT ''"], ['messages', 'secs', 'INTEGER NOT NULL DEFAULT 0'], ['messages', 'gone', 'INTEGER NOT NULL DEFAULT 0'], ['likes', 'kind', "TEXT NOT NULL DEFAULT 'light'"], ['posts', 'poll', 'INTEGER NOT NULL DEFAULT 0'], ['posts', 'question', 'INTEGER'], ['users', 'birth', "TEXT NOT NULL DEFAULT ''"], ['comments', 'parent', 'INTEGER REFERENCES comments(id) ON DELETE CASCADE']])
     if (!db.get('SELECT 1 x FROM pragma_table_info(?) WHERE name=?', table, column)) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   db.run('CREATE INDEX IF NOT EXISTS messages_media ON messages(media) WHERE media IS NOT NULL');
+  db.run('CREATE INDEX IF NOT EXISTS posts_question ON posts(question) WHERE question IS NOT NULL');
   db.run('CREATE INDEX IF NOT EXISTS comments_parent ON comments(parent) WHERE parent IS NOT NULL');
 }
 
@@ -108,14 +111,14 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     AND (p.user=${me}
       OR (p.space IS NOT NULL AND (s.private=0 OR EXISTS(SELECT 1 FROM members m WHERE m.space=p.space AND m.user=${me} AND m.status='ok')))
       OR (p.space IS NULL AND (p.audience='public' OR EXISTS(SELECT 1 FROM friends f WHERE f.a=p.user AND f.b=${me} AND f.status='ok' AND (p.audience='friends' OR f.circle=p.audience))))))`;
-  const posts = (me, where, args = [], limit = PAGE, order = 'p.id DESC') => db.all(`SELECT p.id, p.user, p.space, p.kind, p.text, p.media, p.audience, p.created,
+  const posts = (me, where, args = [], limit = PAGE, order = 'p.id DESC') => more.withPolls(me, db.all(`SELECT p.id, p.user, p.space, p.kind, p.text, p.media, p.poll, p.question, p.audience, p.created,
       u.name, u.username, u.avatar, s.name AS spaceName, s.kind AS spaceKind, s.owner AS spaceOwner,
       (SELECT COUNT(*) FROM likes l WHERE l.post=p.id) AS likes,
       (SELECT l.kind FROM likes l WHERE l.post=p.id AND l.user=${me}) AS liked,
       (SELECT group_concat(kind) FROM (SELECT l.kind FROM likes l WHERE l.post=p.id GROUP BY l.kind ORDER BY COUNT(*) DESC, l.kind LIMIT 3)) AS kinds,
       (SELECT COUNT(*) FROM comments c WHERE c.post=p.id) AS comments
     FROM posts p JOIN users u ON u.id=p.user LEFT JOIN spaces s ON s.id=p.space
-    WHERE ${visible(me)} AND ${where} ORDER BY ${order} LIMIT ${limit}`, ...args);
+    WHERE ${visible(me)} AND ${where} ORDER BY ${order} LIMIT ${limit}`, ...args));
   const post = (me, id) => posts(me, 'p.id=?', [int(id)])[0] ?? gone();
 
   const member = (space, me) => db.get('SELECT status FROM members WHERE space=? AND user=?', space, me)?.status ?? null;
@@ -129,11 +132,13 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
   const removePost = (id) => { const p = db.get('SELECT media FROM posts WHERE id=?', id); if (p) { db.run('DELETE FROM posts WHERE id=?', id); drop(p.media); } };
   const storyRule = (me) => `s.created>${now() - DAY} AND u.banned=0 AND (s.user=${me} OR EXISTS(SELECT 1 FROM friends f WHERE f.a=s.user AND f.b=${me} AND f.status='ok'))`;
 
+  const more = createMore({ db, tx, U, user, other, blocked, areFriends, note, push, emit, claim, drop, posts, post, text, int, cursor, oneOf, like, fail, gone, now, dayOf });
   const actions = {
+    ...more.actions,
     me(me) {
       const u = user(me);
-      return { ...u,
-        chats: db.get('SELECT COUNT(DISTINCT a) n FROM messages WHERE b=? AND seen=0 AND gone=0', me).n,
+      return { ...u, birth: db.get('SELECT birth FROM users WHERE id=?', me).birth,
+        chats: db.get('SELECT COUNT(DISTINCT a) n FROM messages WHERE b=? AND seen=0 AND gone=0', me).n + more.unreadRooms(me),
         notes: db.get('SELECT COUNT(*) n FROM notes WHERE user=? AND seen=0', me).n };
     },
 
@@ -156,7 +161,9 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     createPost(me, a) {
       const kind = oneOf(a.kind ?? 'post', ['post', 'reel']);
       const audience = oneOf(a.audience ?? 'friends', ['public', 'friends', ...CIRCLES]);
-      const body = text(a.text, 3000, 'المنشور', kind === 'post' && !a.media);
+      const options = a.poll ? more.pollOptions(a.poll) : null, question = a.question ? dayOf(now()) : null;
+      const body = text(a.text, 3000, options ? 'السؤال' : 'المنشور', kind === 'post' && (!a.media || !!options || !!question));
+      if (question && db.get('SELECT 1 x FROM posts WHERE user=? AND question=?', me, question)) fail(400, 'جاوبت على سؤال النهارده');
       if (kind === 'reel' && !a.media) fail(400, 'اختار فيديو الأول');
       let space = null;
       if (a.space != null) {
@@ -167,6 +174,8 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       return tx(() => {
         const media = claim(me, a.media, kind === 'reel' ? 'video' : 'image');
         const { id } = db.get('INSERT INTO posts(user,space,kind,text,media,audience,created) VALUES(?,?,?,?,?,?,?) RETURNING id', me, space, kind, body, media, audience, now());
+        if (options) more.addPoll(id, options);
+        if (question) db.run('UPDATE posts SET question=? WHERE id=?', question, id);
         return post(me, id);
       });
     },
@@ -320,7 +329,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     profile(me, { id, before }) {
       const u = other(me, id);
       const sent = db.get('SELECT status, circle FROM friends WHERE a=? AND b=?', me, u.id), got = db.get('SELECT status FROM friends WHERE a=? AND b=?', u.id, me);
-      return { ...u, mine: u.id === me,
+      return { ...u, mine: u.id === me, birth: u.id === me || sent?.status === 'ok' ? db.get('SELECT birth FROM users WHERE id=?', u.id).birth : '',
         relation: sent?.status === 'ok' ? 'friend' : sent ? 'sent' : got ? 'got' : 'none', circle: sent?.circle ?? '',
         friends: db.get("SELECT COUNT(*) n FROM friends WHERE a=? AND status='ok'", u.id).n,
         posts: posts(me, 'p.user=? AND p.space IS NULL AND p.id<?', [u.id, cursor(before)]) };
@@ -406,11 +415,12 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     },
     blockedList: (me) => db.all(`SELECT ${U} FROM blocks k JOIN users u ON u.id=k.b WHERE k.a=?`, me),
     report(me, a) {
-      const kind = oneOf(a.kind, ['post', 'comment', 'user', 'message']), ref = int(a.ref);
+      const kind = oneOf(a.kind, ['post', 'comment', 'user', 'message', 'room', 'item', 'event']), ref = int(a.ref);
       if (kind === 'post') post(me, ref);
       else if (kind === 'user') other(me, ref);
       else if (kind === 'message') db.get('SELECT 1 x FROM messages WHERE id=? AND b=? AND gone=0', ref, me) ?? gone(); // only the person who received it
-      else post(me, (db.get('SELECT post FROM comments WHERE id=?', ref) ?? gone()).post);
+      else if (kind === 'comment') post(me, (db.get('SELECT post FROM comments WHERE id=?', ref) ?? gone()).post);
+      else more.canReport(me, kind, ref);
       if (db.get('SELECT 1 x FROM reports WHERE user=? AND kind=? AND ref=? AND done=0', me, kind, ref)) return;
       db.run('INSERT INTO reports(user,kind,ref,reason,created) VALUES(?,?,?,?,?)', me, kind, ref, text(a.reason, 300, 'السبب', false), now());
       for (const x of db.all('SELECT id FROM users WHERE admin=1 AND banned=0')) note(x.id, me, 'report');
@@ -425,7 +435,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       return { users: n(`SELECT COUNT(*) n FROM users WHERE ${real}`), waiting: n('SELECT COUNT(*) n FROM pending'),
         open: { today: open(today), week: open(today - 6), month: open(today - 29) },
         joined: both(`SELECT COUNT(*) n FROM users WHERE ${real} AND created>=?`), posts: both('SELECT COUNT(*) n FROM posts WHERE created>=?'),
-        comments: both('SELECT COUNT(*) n FROM comments WHERE created>=?'), messages: both('SELECT COUNT(*) n FROM messages WHERE created>=?'),
+        comments: both('SELECT COUNT(*) n FROM comments WHERE created>=?'), messages: both('SELECT COUNT(*) n FROM (SELECT created FROM messages UNION ALL SELECT created FROM room_messages) WHERE created>=?'),
         days: Array.from({ length: 14 }, (_, i) => ({ at: (today - 13 + i) * DAY, n: days.get(today - 13 + i) ?? 0 })), since: db.get('SELECT MIN(day) d FROM visits').d };
     },
     reports(me) {
@@ -434,7 +444,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
         const x = r.kind === 'user' ? db.get('SELECT name, username AS text, avatar AS media FROM users WHERE id=?', r.ref)
           : r.kind === 'post' ? db.get('SELECT u.name, p.text, p.media, p.kind AS type FROM posts p JOIN users u ON u.id=p.user WHERE p.id=?', r.ref)
           : r.kind === 'message' ? db.get('SELECT u.name, m.text, m.media, m.type, m.secs FROM messages m JOIN users u ON u.id=m.a WHERE m.id=?', r.ref)
-          : db.get('SELECT u.name, c.text FROM comments c JOIN users u ON u.id=c.user WHERE c.id=?', r.ref);
+          : r.kind === 'comment' ? db.get('SELECT u.name, c.text FROM comments c JOIN users u ON u.id=c.user WHERE c.id=?', r.ref) : more.target(r.kind, r.ref);
         return { ...r, target: x ?? null };
       });
     },
@@ -448,12 +458,16 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       if (r.kind === 'message' && (a.remove || a.stop)) {
         const m = db.get('SELECT * FROM messages WHERE id=?', r.ref);
         if (m) { if (a.stop) stop(m.a); db.run('DELETE FROM messages WHERE id=?', m.id); drop(m.media); emit(m.a, 'message'); emit(m.b, 'message'); }
+      } else if (['room', 'item', 'event'].includes(r.kind)) {
+        const t = more.target(r.kind, r.ref); if (a.stop && t) stop(t.user);
+        if (a.remove || a.stop) more.remove(r.kind, r.ref);
       } else if (a.remove) {
         if (r.kind === 'post') removePost(r.ref);
         else if (r.kind === 'comment') db.run('DELETE FROM comments WHERE id=?', r.ref);
         else stop(r.ref);
       }
       db.run('UPDATE reports SET done=1 WHERE kind=? AND ref=?', r.kind, r.ref);
+      more.closed(r.kind, r.ref);
       const taken = r.kind === 'message' && db.get('SELECT id, media FROM messages WHERE id=? AND gone=1', r.ref);
       if (taken) { db.run('DELETE FROM messages WHERE id=?', taken.id); drop(taken.media); }
     },
@@ -464,6 +478,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
   return {
     // A file sent in a private chat opens for its two people only, and for an admin while a report about that message is open.
     mayOpen(me, id) {
+      if (!more.mayOpen(me, id, user(me)?.admin)) return false;
       const m = db.get('SELECT id, a, b, gone FROM messages WHERE media=?', id);
       return !m || (!m.gone && (m.a === me || m.b === me)) || !!(user(me)?.admin && db.get("SELECT 1 x FROM reports WHERE kind='message' AND ref=? AND done=0", m.id));
     },
@@ -478,6 +493,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       return db.get('INSERT INTO users(username,name,pass,admin,created) VALUES(?,?,?,?,?) RETURNING id', username, name, pass, admin ? 1 : 0, now()).id;
     },
     deleteUser(id) {
+      more.leaving(id);
       const files = db.all('SELECT id FROM media WHERE user=?', id);
       const inMySpaces = db.all('SELECT p.media AS id FROM posts p JOIN spaces s ON s.id=p.space WHERE s.owner=? AND p.media IS NOT NULL', id);
       const inMyChats = db.all('SELECT media AS id FROM messages WHERE b=? AND media IS NOT NULL', id);
@@ -488,6 +504,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     cleanup() {
       for (const s of db.all('SELECT id, media FROM stories WHERE created<?', now() - DAY)) { db.run('DELETE FROM stories WHERE id=?', s.id); drop(s.media); }
       for (const m of db.all('SELECT id FROM media WHERE used=0 AND created<?', now() - DAY)) drop(m.id);
+      more.upkeep();
       db.run('DELETE FROM sessions WHERE expires<?', now());
       db.run('DELETE FROM codes WHERE expires<?', now());
       db.run('DELETE FROM visits WHERE day<?', dayOf(now()) - 60);
