@@ -176,7 +176,7 @@ const screens = {
   async settings() {
     const [blocked, acc] = await Promise.all([call('blockedList'), backend.demo ? null : call('account')]);
     return { title: 'الإعدادات', html: `<div class="list">${me.admin ? '<button class="btn" data-a="reports">مراجعة البلاغات</button>' : ''}
-      ${acc ? `<form class="card col" data-f="contact"><h2>بيانات الحساب</h2><p class="mute">الإيميل عشان ترجّع كلمة السر لو نسيتها. الإيميل والرقم مش بيظهروا لحد من المستخدمين.</p>
+      ${acc ? `<form class="card col" data-f="contact"><h2>بيانات الحساب</h2><p class="mute">الإيميل عشان ترجّع كلمة السر لو نسيتها، ورقم الجوال عشان تدخل بيه. الإيميل والرقم مش بيظهروا لحد من المستخدمين.</p>
         <label>الإيميل<input name="email" type="email" dir="ltr" maxlength="120" autocomplete="email" value="${esc(acc.email)}"></label>
         <label>رقم الجوال (اختياري)<input name="phone" type="tel" dir="ltr" maxlength="24" autocomplete="tel" value="${esc(acc.phone)}"></label>
         <label>كلمة السر الحالية للتأكيد<input name="password" type="password" dir="ltr" autocomplete="current-password" required></label><button class="btn dark">حفظ</button></form>
@@ -257,7 +257,7 @@ function gate(mode = 'login', login = '') {
   ticket++; calls.stop(); me = null; backend.stop(); const up = mode === 'signup';
   if (mode === 'forgot' || mode === 'reset') {
     app.innerHTML = `<main class="gate"><h1>نور لايت</h1><form class="col" data-f="${mode}" data-login="${esc(login)}"><h2>${mode === 'forgot' ? 'نسيت كلمة السر' : 'كلمة سر جديدة'}</h2>
-      ${mode === 'forgot' ? '<p class="mute">هنبعتلك كود على الإيميل المتأكد في حسابك.</p><label>اسم المستخدم أو الإيميل<input name="login" dir="ltr" maxlength="120" autocapitalize="none" spellcheck="false" autocomplete="username" required></label><button class="btn wide">ابعت الكود</button>'
+      ${mode === 'forgot' ? '<p class="mute">هنبعتلك كود على الإيميل المتأكد في حسابك.</p><label>رقم الجوال أو الإيميل أو اسم المستخدم<input name="login" dir="ltr" maxlength="120" autocapitalize="none" spellcheck="false" autocomplete="username" required></label><button class="btn wide">ابعت الكود</button>'
       : '<p class="mute">لو الحساب ده عليه إيميل متأكد، هيوصلك كود خلال دقايق. بص كمان في الرسايل غير المرغوبة.</p><label>الكود<input name="code" inputmode="numeric" dir="ltr" maxlength="10" autocomplete="one-time-code" required></label><label>كلمة السر الجديدة (8 حروف على الأقل)<input name="password" type="password" dir="ltr" minlength="8" autocomplete="new-password" required></label><button class="btn wide">حفظ ودخول</button>'}
       <button type="button" class="btn soft wide" data-a="gate" data-id="login">رجوع</button></form></main>`;
     return;
@@ -265,9 +265,9 @@ function gate(mode = 'login', login = '') {
   app.innerHTML = `<main class="gate"><div>${`<div style="text-align:center">${LOGO}</div>`}<h1>نور لايت</h1><p>أصحابك وجروباتك، وكل دايرة تشوف اللي يخصها.</p></div>
     <form class="col" data-f="${mode}"><h2>${up ? 'حساب جديد' : 'تسجيل الدخول'}</h2>
     ${up ? '<label>الاسم<input name="name" maxlength="40" autocomplete="name" required></label>' : ''}
-    <label>اسم المستخدم<input name="username" dir="ltr" autocapitalize="none" spellcheck="false" autocomplete="username" maxlength="20" required ${up ? 'pattern="[A-Za-z0-9_.]{3,20}" title="من 3 لـ 20 حرف إنجليزي أو رقم" placeholder="ahmed_99"' : ''}></label>
+    <label>${up ? 'اسم المستخدم' : 'رقم الجوال أو الإيميل أو اسم المستخدم'}<input name="username" dir="ltr" autocapitalize="none" spellcheck="false" autocomplete="username" maxlength="${up ? 20 : 120}" required ${up ? 'pattern="[A-Za-z0-9_.]{3,20}" title="من 3 لـ 20 حرف إنجليزي أو رقم" placeholder="ahmed_99"' : ''}></label>
     <label>كلمة السر${up ? ' (8 حروف على الأقل)' : ''}<input name="password" type="password" dir="ltr" ${up ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'} required></label>
-    ${up ? '<label>الإيميل (اختياري، لاسترجاع كلمة السر)<input name="email" type="email" dir="ltr" maxlength="120" autocomplete="email"></label><label>رقم الجوال (اختياري)<input name="phone" type="tel" dir="ltr" maxlength="24" autocomplete="tel"></label>' : ''}
+    ${up ? '<label>الإيميل (اختياري، لاسترجاع كلمة السر)<input name="email" type="email" dir="ltr" maxlength="120" autocomplete="email"></label><label>رقم الجوال (اختياري، تقدر تدخل بيه)<input name="phone" type="tel" dir="ltr" maxlength="24" autocomplete="tel"></label>' : ''}
     ${document.body.hasAttribute('data-trial') ? '<p><b>نسخة تجربة:</b> الحسابات والرسايل بتتمسح كل فترة. لو حسابك اختفى، اعمل واحد جديد.</p>' : ''}
     ${up ? `<p class="mute">بإنشاء الحساب إنت موافق على ${LEGAL}.</p>` : ''}
     <button class="btn wide">${up ? 'إنشاء الحساب' : 'دخول'}</button><button type="button" class="btn soft wide" data-a="gate" data-id="${up ? 'login' : 'signup'}">${up ? 'عندي حساب' : 'اعمل حساب جديد'}</button>${up ? '' : '<button type="button" class="item" data-a="gate" data-id="forgot" style="min-height:44px;text-decoration:underline">نسيت كلمة السر؟</button>'}</form></main>`;

@@ -114,7 +114,17 @@ function cleanEmail(v) {
 function cleanPhone(v) {
   v = digits(v).replace(/[\s().-]/g, '').replace(/^00/, '+');
   if (v && !/^\+?\d{8,15}$/.test(v)) throw new AppError(400, 'رقم الجوال مكتوب غلط');
-  return v;
+  // One written form for each number, so 0501234567 and +966 50 123 4567 are the same (Saudi Arabia and Egypt).
+  return v.replace(/^\+/, '').replace(/^(?:9660?)?(?=5\d{8}$)/, '0').replace(/^200?(?=1[0125]\d{8}$)/, '0');
+}
+for (const c of db.all("SELECT user, phone FROM contacts WHERE phone<>''")) { const p = cleanPhone(c.phone); if (p !== c.phone) db.run('UPDATE contacts SET phone=? WHERE user=?', p, c.user); }
+const freePhone = (phone, me = 0) => { if (phone && db.get('SELECT 1 x FROM contacts WHERE phone=? AND user<>?', phone, me)) throw new AppError(409, 'رقم الجوال ده مستخدم في حساب تاني'); };
+// People sign in with a username, a confirmed email or a phone number. Numbers are not confirmed, so codes never depend on them.
+function findLogin(v) {
+  v = String(v ?? '').trim().toLowerCase().slice(0, 120);
+  let id = db.get('SELECT id FROM users WHERE username=?', v)?.id ?? db.get('SELECT user FROM contacts WHERE email=? AND confirmed=1', v)?.user;
+  if (!id) { let p = ''; try { p = cleanPhone(v); } catch {} if (p) id = db.get('SELECT user FROM contacts WHERE phone=? ORDER BY user LIMIT 1', p)?.user; }
+  return id;
 }
 const contactOf = (id) => db.get('SELECT email, confirmed, phone FROM contacts WHERE user=?', id) ?? { email: '', confirmed: 0, phone: '' };
 const saveContact = (id, c) => db.run('INSERT OR REPLACE INTO contacts(user,email,confirmed,phone) VALUES(?,?,?,?)', id, c.email, c.confirmed, c.phone);
@@ -141,8 +151,8 @@ async function sendConfirm(user, email) {
     throw new AppError(502, 'مقدرناش نبعت الإيميل، جرّب بعد شوية' + (admin ? ` (${e.message.slice(0, 200)})` : ''));
   }
 }
-// Someone who forgot their password may type the username or the confirmed email.
-const byLogin = (v) => { v = String(v ?? '').trim().toLowerCase().slice(0, 120); return db.get('SELECT u.id, c.email FROM users u JOIN contacts c ON c.user=u.id WHERE c.confirmed=1 AND u.banned=0 AND (u.username=? OR c.email=?)', v, v); };
+// The code always goes to the confirmed email, whatever they typed.
+const byLogin = (v) => db.get('SELECT u.id, c.email FROM users u JOIN contacts c ON c.user=u.id WHERE c.confirmed=1 AND u.banned=0 AND u.id=?', findLogin(v) ?? 0);
 const needMail = () => { if (!MAIL) throw new AppError(503, 'استرجاع كلمة السر لسه مش متفعّل. كلّم المشرف'); };
 
 const auth = {
@@ -151,6 +161,7 @@ const auth = {
     const email = cleanEmail(a.email), phone = cleanPhone(a.phone);
     await confirm(me, a.password); // so an open phone is not enough to take the account
     const old = contactOf(me), changed = email !== old.email;
+    if (phone !== old.phone) freePhone(phone, me);
     saveContact(me, { email, phone, confirmed: changed ? 0 : old.confirmed });
     if (changed) db.run('DELETE FROM codes WHERE user=?', me);
     if (changed && old.confirmed && MAIL) sendMail(old.email, 'إيميل حسابك في نور لايت اتغير', ['إيميل حسابك اتغير أو اتشال. لو مش إنت، غيّر كلمة السر على طول.']).catch((e) => console.error(e.message));
@@ -183,16 +194,18 @@ const auth = {
   async signup(req, res, a) {
     limit('signup:' + ipOf(req), 10, 3600000);
     const username = cleanUsername(a.username), email = cleanEmail(a.email), phone = cleanPhone(a.phone), pass = await hashPassword(goodPassword(a.password));
+    if (/^\d{8,}$/.test(username)) throw new AppError(400, 'اسم المستخدم لازم يكون فيه حروف'); // would pass for someone's phone number
+    freePhone(phone);
     const id = core.createUser({ name: a.name, username, pass, admin: ADMIN && username === ADMIN });
     if (email || phone) saveContact(id, { email, phone, confirmed: 0 });
     startSession(req, res, id);
     if (email && MAIL) sendConfirm(id, email).catch(() => {}); // can be sent again from settings
   },
   async login(req, res, a) {
-    const username = String(a.username ?? '').trim().toLowerCase().slice(0, 40);
-    limit('login:' + ipOf(req), 40, 900000); limit('login:' + ipOf(req) + ':' + username, 8, 900000);
-    const u = db.get('SELECT id, pass, banned FROM users WHERE username=?', username);
-    if (!(await checkPassword(a.password, u?.pass))) throw new AppError(401, 'اسم المستخدم أو كلمة السر غلط');
+    const id = findLogin(a.username) ?? 0;
+    limit('login:' + ipOf(req), 40, 900000); limit('login:' + ipOf(req) + ':' + (id || String(a.username ?? '').slice(0, 120)), 8, 900000);
+    const u = db.get('SELECT id, pass, banned FROM users WHERE id=?', id);
+    if (!(await checkPassword(a.password, u?.pass))) throw new AppError(401, 'بيانات الدخول أو كلمة السر غلط');
     if (u.banned) throw new AppError(403, 'الحساب ده موقوف');
     startSession(req, res, u.id);
   },

@@ -204,6 +204,23 @@ test('email, phone and forgotten password', async () => {
   await mailTo('d@mail.com', 5); assert.ok(mails.every((m) => m.key === 'k' && m.sender.email === 'from@x.com'));
 });
 
+test('sign in with a phone number or email', async () => {
+  const p = new Person(), q = new Person(), x = new Person();
+  await p.do('signup', { username: 'ppp', name: 'p', password: 'password-1', phone: '+966 57 111 2222', email: 'p@mail.com' });
+  assert.equal((await p.do('account')).phone, '0571112222'); const id = (await p.do('me')).id;
+  for (const username of ['0571112222', '٠٥٧١١١٢٢٢٢', '+966571112222', '00966 57 111 2222', '571112222']) { await x.do('login', { username, password: 'password-1' }); assert.equal((await x.do('me')).id, id); await x.do('logout'); }
+  await x.no(401, 'login', { username: '0571112222', password: 'wrong-pass' }); await x.no(401, 'login', { username: '0579999999', password: 'password-1' });
+  await x.no(401, 'login', { username: 'p@mail.com', password: 'password-1' }); // not confirmed yet
+  await p.do('confirmEmail', { code: await mailTo('p@mail.com', 1) }); await x.do('login', { username: 'P@mail.com', password: 'password-1' });
+  // One number, one account, and nobody takes a number as a username.
+  await q.no(409, 'signup', { username: 'qqq', name: 'q', password: 'password-1', phone: '0571112222' }); await q.no(400, 'signup', { username: '0573334444', name: 'q', password: 'password-1' });
+  await q.do('signup', { username: 'qqq', name: 'q', password: 'password-1', phone: '01012345678' }); await q.no(409, 'contact', { email: '', phone: '00966571112222', password: 'password-1' });
+  await x.do('login', { username: '+201012345678', password: 'password-1' }); assert.equal((await x.do('me')).name, 'q');
+  await p.do('contact', { email: 'p@mail.com', phone: '0571112222', password: 'password-1' }); assert.equal((await p.do('account')).confirmed, 1);
+  // Forgetting the password by number sends the code to the confirmed email only.
+  await x.do('forgot', { login: '0571112222' }); await x.do('reset', { login: '0571112222', code: await mailTo('p@mail.com', 2), password: 'password-2' }); assert.equal((await x.do('me')).id, id);
+});
+
 test('login is limited', async () => {
   const x = new Person(); let last;
   for (let i = 0; i < 10; i++) last = (await x.raw('login', JSON.stringify({ username: 'bbb', password: 'guess' + i }))).status;
