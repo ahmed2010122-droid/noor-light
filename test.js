@@ -188,8 +188,10 @@ test('email, phone and forgotten password', async () => {
   assert.deepEqual(await x.do('forgot', { login: 'ddd' }), await x.do('forgot', { login: 'no-such-user' })); assert.equal(mails.length, sent);
   await d.no(400, 'confirmEmail', { code: wrongOf(c1) }); await d.do('confirmEmail', { code: c1 }); assert.equal((await d.do('account')).confirmed, 1);
   await b.do('contact', { email: 'd@mail.com', phone: '', password: 'password-1' }); await b.no(409, 'confirmEmail', { code: await mailTo('d@mail.com', 2) });
+  // Saving the same unconfirmed address again must send a code too, not only say that it was saved.
+  assert.equal((await b.do('contact', { email: 'd@mail.com', phone: '', password: 'password-1' })).mail, 'sent'); await mailTo('d@mail.com', 3);
   await b.do('contact', { email: '', phone: '', password: 'password-1' }); await b.no(403, 'contact', { email: 'z@z.com', password: 'nope' });
-  await x.do('forgot', { login: 'D@mail.com' }); const c2 = await mailTo('d@mail.com', 3);
+  await x.do('forgot', { login: 'D@mail.com' }); const c2 = await mailTo('d@mail.com', 4);
   await x.no(400, 'reset', { login: 'ddd', code: wrongOf(c2), password: 'password-9' }); await x.no(400, 'reset', { login: 'bbb', code: c2, password: 'password-9' }); await x.no(400, 'reset', { login: 'ddd', code: c2, password: 'short' });
   await x.do('reset', { login: 'ddd', code: c2.slice(0, 3) + ' ' + c2.slice(3), password: 'password-9' }); assert.equal((await x.do('me')).id, id);
   await d.no(401, 'me'); await d.no(400, 'reset', { login: 'ddd', code: c2, password: 'password-8' }); await d.do('login', { username: 'ddd', password: 'password-9' });

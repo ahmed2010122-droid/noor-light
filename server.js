@@ -135,7 +135,11 @@ async function sendConfirm(user, email) {
   limit('mail:' + user, 5, 3600000); limit('mail:' + email, 5, 3600000); limit('mail:all', 200, 86400000);
   const code = newCode(user, 'confirm');
   try { await sendMail(email, 'كود تأكيد الإيميل في نور لايت', ['كود تأكيد إيميلك:', `<b style="font-size:30px;letter-spacing:4px" dir="ltr">${code}</b>`, 'الكود شغال 15 دقيقة. لو مش إنت اللي طلبته، تجاهل الرسالة.']); }
-  catch (e) { console.error(e.message); throw new AppError(502, 'مقدرناش نبعت الإيميل، جرّب بعد شوية'); }
+  catch (e) {
+    console.error(e.message);
+    const admin = db.get('SELECT admin FROM users WHERE id=?', user)?.admin; // the owner needs the reason, others do not
+    throw new AppError(502, 'مقدرناش نبعت الإيميل، جرّب بعد شوية' + (admin ? ` (${e.message.slice(0, 200)})` : ''));
+  }
 }
 // Someone who forgot their password may type the username or the confirmed email.
 const byLogin = (v) => { v = String(v ?? '').trim().toLowerCase().slice(0, 120); return db.get('SELECT u.id, c.email FROM users u JOIN contacts c ON c.user=u.id WHERE c.confirmed=1 AND u.banned=0 AND (u.username=? OR c.email=?)', v, v); };
@@ -150,7 +154,8 @@ const auth = {
     saveContact(me, { email, phone, confirmed: changed ? 0 : old.confirmed });
     if (changed) db.run('DELETE FROM codes WHERE user=?', me);
     if (changed && old.confirmed && MAIL) sendMail(old.email, 'إيميل حسابك في نور لايت اتغير', ['إيميل حسابك اتغير أو اتشال. لو مش إنت، غيّر كلمة السر على طول.']).catch((e) => console.error(e.message));
-    if (changed && email && MAIL) await sendConfirm(me, email);
+    if (!email || !MAIL || contactOf(me).confirmed) return {};
+    try { await sendConfirm(me, email); return { mail: 'sent' }; } catch (e) { if (!(e instanceof AppError)) throw e; return { mail: e.message }; } // saved either way
   },
   async sendConfirm(req, res, a, me) { if (!me) throw new AppError(401, 'سجّل دخولك الأول'); needMail(); const c = contactOf(me); if (!c.email || c.confirmed) throw new AppError(400, 'مفيش إيميل محتاج تأكيد'); await sendConfirm(me, c.email); },
   confirmEmail(req, res, a, me) {

@@ -180,7 +180,7 @@ const screens = {
         <label>الإيميل<input name="email" type="email" dir="ltr" maxlength="120" autocomplete="email" value="${esc(acc.email)}"></label>
         <label>رقم الجوال (اختياري)<input name="phone" type="tel" dir="ltr" maxlength="24" autocomplete="tel" value="${esc(acc.phone)}"></label>
         <label>كلمة السر الحالية للتأكيد<input name="password" type="password" dir="ltr" autocomplete="current-password" required></label><button class="btn dark">حفظ</button></form>
-      ${acc.email && acc.confirmed ? '<p class="mute">الإيميل متأكد ✓ وتقدر ترجّع بيه كلمة السر.</p>' : acc.email && acc.mail ? `<form class="card col" data-f="confirm"><h2>أكّد إيميلك</h2><p>بعتنا كود من 6 أرقام على <bdi>${esc(acc.email)}</bdi>. لو مش لاقيه، بص في الرسايل غير المرغوبة.</p><label>الكود<input name="code" inputmode="numeric" dir="ltr" maxlength="10" autocomplete="one-time-code" required></label><button class="btn">تأكيد</button><button type="button" class="btn soft" data-a="resend">ابعت كود جديد</button></form>` : acc.email ? '<p class="mute">الإيميل محفوظ، بس استرجاع كلمة السر لسه مش متفعّل من المشرف.</p>' : ''}` : ''}
+      ${acc.email && acc.confirmed ? '<p class="mute">الإيميل متأكد ✓ وتقدر ترجّع بيه كلمة السر.</p>' : acc.email && acc.mail ? `<form class="card col" data-f="confirm"><h2>أكّد إيميلك</h2><p>اضغط «ابعت كود جديد»، وهيوصلك كود من 6 أرقام على <bdi>${esc(acc.email)}</bdi>. لو مش لاقيه، بص في الرسايل غير المرغوبة.</p><p id="mailsaid" role="status" style="font-weight:700;overflow-wrap:anywhere">${esc(memo.mail ?? '')}</p><label>الكود<input name="code" inputmode="numeric" dir="ltr" maxlength="10" autocomplete="one-time-code" required></label><button class="btn">تأكيد</button><button type="button" class="btn soft" data-a="resend">ابعت كود جديد</button></form>` : acc.email ? '<p class="mute">الإيميل محفوظ، بس استرجاع كلمة السر لسه مش متفعّل من المشرف.</p>' : ''}` : ''}
       ${backend.demo ? '<p class="card">دي نسخة تجربة، فمفيش كلمة سر ولا تسجيل خروج.</p><button class="btn soft" data-a="reset">ابدأ التجربة من الأول</button>' : `<form class="card col" data-f="password"><h2>تغيير كلمة السر</h2><label>كلمة السر الحالية<input name="old" type="password" autocomplete="current-password" required></label><label>كلمة السر الجديدة<input name="password" type="password" minlength="8" autocomplete="new-password" required></label><button class="btn dark">حفظ</button></form>`}
       <h2>المحظورين</h2>${blocked.length ? blocked.map((u) => `<div class="card row">${av(u)}<b class="grow">${esc(u.name)}</b><button class="btn soft" data-a="unblock" data-id="${u.id}">فك الحظر</button></div>`).join('') : '<p class="mute">مفيش حد محظور.</p>'}
       ${backend.demo ? '' : '<button class="btn soft" data-a="logout">تسجيل الخروج</button><button class="btn bad" data-a="deleteAccount">حذف الحساب نهائيًا</button><p class="mute">' + LEGAL + '</p>'}</div>` };
@@ -280,6 +280,7 @@ function renew() {
 }
 setInterval(renew, 4000); document.addEventListener('visibilitychange', renew);
 async function enter() {
+  memo.mail = '';
   try { me = await call('me'); } catch (e) { if (e.status === 401) return gate(); app.innerHTML = `<div class="empty"><p>${esc(e.message)}</p><br><button class="btn" data-a="restart">جرّب تاني</button></div>`; return; }
   stack = [{ name: 'home' }]; memo.feed.clear(); await draw();
   let timer; // several events close together cause one refresh
@@ -316,6 +317,7 @@ async function openStory(id) {
 
 // ---- actions ----
 const reload = () => draw({ keep: true });
+const SENT = () => `الكود اتبعت الساعة ${new Date().toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' })}`;
 const H = {
   nav(_, id) { stack = [{ name: id }]; memo.q = memo.find = ''; return draw(); },
   back: () => { if (history.state?.d > 1) history.back(); else back(); },
@@ -381,7 +383,11 @@ const H = {
   ring: (el, id) => calls.start(peers.get(id), !!el.dataset.video),
   sound() { sound = !sound; document.querySelectorAll('.reel video').forEach((v) => { v.muted = !sound; }); toast(sound ? 'الصوت شغال' : 'الصوت مقفول'); },
   async resolve(el, id) { const remove = !!el.dataset.remove; if (remove && !await ask('متأكد؟', 'أيوه')) return; await call('resolve', { id, remove }); await reload(); },
-  async resend() { await backend.auth('sendConfirm'); toast('الكود اتبعت'); },
+  async resend() {
+    const say = (t) => { memo.mail = t; const p = $('#mailsaid'); if (p) p.textContent = t; };
+    say('بنبعت الكود…');
+    try { await backend.auth('sendConfirm'); say(SENT()); } catch (e) { say(e.message); throw e; }
+  },
   async logout() { await backend.auth('logout'); gate(); },
   async deleteAccount() { const pw = await ask('كل منشوراتك ورسايلك وجروباتك هتتمسح ومش هترجع.', 'احذف حسابي', { label: 'كلمة السر للتأكيد', type: 'password' }); if (pw) { await backend.auth('deleteAccount', { password: pw }); gate(); toast('الحساب اتحذف'); } },
   async reset() { if (await ask('ترجّع التجربة لأولها؟ اللي كتبته هيتمسح.', 'ابدأ من الأول')) { await backend.reset(); await enter(); } },
@@ -398,7 +404,7 @@ async function drawComments(art) {
 const F = {
   async login(f, v) { await backend.auth('login', v); await enter(); },
   async signup(f, v) { await backend.auth('signup', v); await enter(); },
-  async contact(f, v) { await backend.auth('contact', v); toast('البيانات اتحفظت'); await reload(); },
+  async contact(f, v) { const r = await backend.auth('contact', v); memo.mail = r?.mail === 'sent' ? SENT() : r?.mail ?? ''; toast('البيانات اتحفظت'); await reload(); },
   async confirm(f, v) { await backend.auth('confirmEmail', v); toast('الإيميل اتأكد'); await reload(); },
   async forgot(f, v) { await backend.auth('forgot', v); gate('reset', v.login); },
   async reset(f, v) { await backend.auth('reset', { ...v, login: f.dataset.login }); await enter(); toast('كلمة السر اتغيرت'); },
