@@ -76,7 +76,7 @@ label.ico,label.btn{cursor:pointer}label:focus-within:has(input[type=file]){outl
 .hero{background:var(--deep);color:#fff;padding:22px 18px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px}
 .hero .mute{color:#C4D8D3;font-size:14px}.hero .row{flex-wrap:wrap;justify-content:center}.hero .btn.soft{background:var(--mid);color:#fff}
 /* reels */
-.reels{height:100%;overflow-y:auto;scroll-snap-type:y mandatory;background:var(--night);scrollbar-width:none}
+.reels{flex:1;min-height:0;position:relative;overflow-y:auto;scroll-snap-type:y mandatory;background:var(--night);scrollbar-width:none}
 .reel{height:100%;scroll-snap-align:start;position:relative;color:#fff}
 .reel video{width:100%;height:100%;object-fit:contain;display:block}
 .reel .info{position:absolute;inset:auto 0 0 0;background:var(--night);padding:12px 14px;display:flex;flex-direction:column;gap:6px}
@@ -143,3 +143,6 @@ fieldset{border:0;padding:0;margin:0}legend{font-size:14px;font-weight:500;paddi
 .tabs.slide{overflow-x:auto;scrollbar-width:none}.tabs.slide button{flex:1 0 auto;padding:0 14px}
 .chan{display:flex;align-items:center;gap:12px;text-align:start;min-height:60px;padding:8px 10px;border-radius:14px;background:var(--bg)}.chan .go{flex:none;width:44px;height:44px;border-radius:22px 22px 10px 10px;background:var(--light);color:var(--on);display:grid;place-items:center}
 dialog.tv{width:min(720px,100vw);max-width:100vw;padding:12px}dialog.tv iframe{display:block;width:100%;aspect-ratio:16/9;min-height:210px;border:0;border-radius:12px;background:#000;margin:8px 0}
+.reelpage{height:100%;display:flex;flex-direction:column;background:var(--night)}.reelpage .empty{color:#fff}
+.chips{flex:none;display:flex;gap:8px;overflow-x:auto;padding:8px 12px;scrollbar-width:none}.chips button{flex:none;min-height:40px;padding:0 14px;border-radius:20px;color:#fff;background:rgb(255 255 255/.14);font-size:14px;font-weight:600}.chips button[aria-pressed=true]{background:var(--light);color:var(--on)}
+.shorts{flex:1;min-height:0;display:flex;flex-direction:column}.shorts iframe{flex:1;min-height:200px;width:100%;border:0;background:#000}.shorts .row{flex:none;padding:8px 12px}

@@ -135,11 +135,10 @@ const screens = {
     return { root: true, title: 'تصفح', html: `<div class="list">${backend.demo ? '' : more.shortcuts}${searchBox(memo.find, 'دوّر على ناس وجروبات ومنشورات')}<div class="col" id="results">${await results.browse(memo.find)}</div></div>` };
   },
   async reels() {
-    const list = await call('reels'); list.forEach((p) => memo.feed.set(p.id, p));
-    return { root: true, title: 'لمحات', right: `<button class="btn" data-a="newReel">${icon('plus')}لمحة</button>`, after: playReels,
-      html: list.length ? `<div class="reels" tabindex="0" aria-label="الفيديوهات">${list.map((p) => `<section class="reel" data-reel="${p.id}"><video src="${esc(backend.media(p.media))}" loop muted playsinline preload="metadata" data-a="sound" aria-label="فيديو من ${esc(p.name)}"></video>
-        <div class="side"><button data-a="like" data-id="${p.id}" aria-pressed="${!!p.liked}" aria-label="نوّر">${likeMark(p)}</button><button data-a="react" data-id="${p.id}" aria-label="تفاعل تاني">${icon('smile')}</button><button data-a="post" data-id="${p.id}" aria-label="التعليقات">${icon('chat')}${num(p.comments)}</button><button data-a="sound" aria-label="الصوت">${icon('sound')}</button></div>
-        <div class="info"><div class="row"><button class="who grow" data-a="profile" data-id="${p.user}">${esc(p.name)}</button><button class="ico" data-a="postMenu" data-id="${p.id}" aria-label="خيارات">${icon('more')}</button></div>${p.text ? `<p class="text">${esc(p.text)}</p>` : ''}</div></section>`).join('')}</div>` : '<p class="empty">لسه مفيش لمحات. انزّل أول فيديو قصير.</p>' };
+    const list = await call('reels'); list.forEach((p) => memo.feed.set(p.id, p)); memo.reel ??= list.length || backend.demo ? 'people' : '0';
+    const chips = backend.demo ? '' : `<div class="chips" role="group" aria-label="مصدر الفيديوهات">${[['people', 'الناس'], ...more.SHORTS.map(([l], n) => [String(n), l])].map(([k, l]) => `<button data-a="reelTab" data-id="${k}" aria-pressed="${memo.reel === k}">${l}</button>`).join('')}</div>`;
+    const body = memo.reel !== 'people' ? more.shorts(memo.reel) : list.length ? `<div class="reels" tabindex="0" aria-label="الفيديوهات">${list.map(reel).join('')}</div>` : '<p class="empty">لسه محدش نزّل لمحة. انزّل أول فيديو قصير، أو اتفرج على القنوات من فوق.</p>';
+    return { root: true, title: 'لمحات', right: `<button class="btn" data-a="newReel">${icon('plus')}لمحة</button>`, after: () => { playReels(); more.runShorts(); }, html: `<div class="reelpage">${chips}${body}</div>` };
   },
   async spaces() {
     return { root: true, title: 'الجروبات والصفحات', right: `<button class="btn" data-a="newSpace">${icon('plus')}جديد</button>`,
@@ -380,10 +379,28 @@ async function enter() {
 
 // ---- reels ----
 let sound = false;
+const reel = (p) => `<section class="reel" data-reel="${p.id}"><video src="${esc(backend.media(p.media))}" muted playsinline preload="metadata" data-a="sound" aria-label="فيديو من ${esc(p.name)}"></video>
+        <div class="side"><button data-a="like" data-id="${p.id}" aria-pressed="${!!p.liked}" aria-label="نوّر">${likeMark(p)}</button><button data-a="react" data-id="${p.id}" aria-label="تفاعل تاني">${icon('smile')}</button><button data-a="post" data-id="${p.id}" aria-label="التعليقات">${icon('chat')}${num(p.comments)}</button><button data-a="sound" aria-label="الصوت">${icon('sound')}</button></div>
+        <div class="info"><div class="row"><button class="who grow" data-a="profile" data-id="${p.user}">${esc(p.name)}</button><button class="ico" data-a="postMenu" data-id="${p.id}" aria-label="خيارات">${icon('more')}</button></div>${p.text ? `<p class="text">${esc(p.text)}</p>` : ''}</div></section>`;
+// One video fills the screen. When it ends the next one starts, older ones load near the end, and after the last it goes back to the first.
 function playReels() {
   const box = $('.reels'); if (!box) return;
-  const io = new IntersectionObserver((es) => es.forEach((e) => { const v = e.target; if (e.isIntersecting) { v.muted = !sound; v.play().catch(() => {}); } else v.pause(); }), { root: box, threshold: 0.6 });
-  box.querySelectorAll('video').forEach((v) => io.observe(v));
+  let loading = false, done = false;
+  const older = async () => {
+    if (loading || done) return; loading = true;
+    try { const list = await call('reels', { before: Number(box.lastElementChild.dataset.reel) }); if (!list.length) done = true; list.forEach((p) => memo.feed.set(p.id, p)); const from = box.children.length; box.insertAdjacentHTML('beforeend', list.map(reel).join('')); [...box.children].slice(from).forEach(watch); } catch { /* tries again at the next video */ } finally { loading = false; }
+  };
+  const io = new IntersectionObserver((es) => es.forEach((e) => { const v = e.target; if (e.isIntersecting) { v.muted = !sound; v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); if (!v.closest('.reel').nextElementSibling?.nextElementSibling) older(); } else { v.pause(); if (v.ended) v.currentTime = 0; } }), { root: box, threshold: 0.6 });
+  function watch(section) {
+    const v = $('video', section); io.observe(v);
+    v.addEventListener('ended', () => {
+      if (!v.isConnected) return; if ($('dialog[open]')) { v.play().catch(() => {}); return; } // someone is reacting or writing: stay on this one
+      const next = section.nextElementSibling ?? box.firstElementChild; if (next === section) { v.play().catch(() => {}); return; }
+      box.scrollTo({ top: next.offsetTop - box.offsetTop, behavior: section.nextElementSibling ? 'smooth' : 'auto' });
+    });
+    v.addEventListener('error', () => { if (section.nextElementSibling && Math.abs(section.offsetTop - box.offsetTop - box.scrollTop) < 5) box.scrollTo({ top: section.nextElementSibling.offsetTop - box.offsetTop, behavior: 'smooth' }); });
+  }
+  [...box.children].forEach(watch);
 }
 
 // ---- stories ----
@@ -416,7 +433,7 @@ const H = {
   retry: () => draw(), restart: () => enter(), gate: (_, id) => gate(id),
   profile: (_, id) => go('profile', { id }), space: (_, id) => go('space', { id }), post: (_, id) => go('post', { id }), chat: (_, id) => go('chat', { id }),
   friends: () => go('friends'), search: () => go('search'), notes: () => go('notes'), settings: () => go('settings'), reports: () => go('reports'), stats: () => go('stats'),
-  circle(_, id) { memo.circle = id; return reload(); }, tab(_, id) { memo.tab = id; return reload(); },
+  reelTab(_, id) { memo.reel = String(id); return draw(); }, circle(_, id) { memo.circle = id; return reload(); }, tab(_, id) { memo.tab = id; return reload(); },
   sort(_, id) { memo.sort = id; return reload(); },
   async like(el, id, kind) {
     const p = await call('like', { id, kind }), box = el.closest('.reel, .post'), b = $('[data-a=like]', box), sum = $('.sum', box); memo.feed.set(id, p);

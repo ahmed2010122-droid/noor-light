@@ -42,6 +42,17 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
     art: [['ON', 'برامج ولقاءات فنانين', 'UCpuCos88YFmYxjHamHhEJhA']],
     money: [['الشرق بلومبرغ', 'أخبار الاقتصاد والأسواق', 'UCxjpGbfoLy6oodYdiyzQE4g']],
   };
+  // Short upright videos from the same channels. The player goes on to the next one by itself; one that will not play is skipped.
+  const SHORTS = [['⚽ كورة', 'UCo2TvjBHS1BtyIkeGGTMe6w'], ['الأهلي', 'UCA86pBGxVPZGrTeTecOtjew'], ['الزمالك', 'UCeFU0ebL1MK2KlBFniRs6Iw'], ['😂 ضحك', 'UCV1wDrghZcIGo6CuMUSCu2w'], ['🎤 فن', 'UCpuCos88YFmYxjHamHhEJhA'], ['📰 أخبار', 'UCbnJMCY2WSvvGdqWrOjo8oQ']], YT = 'https://www.youtube-nocookie.com';
+  const shorts = (n) => { const [name, id] = SHORTS[n] ?? SHORTS[0]; return `<div class="shorts"><iframe src="${YT}/embed/videoseries?list=UUSH${id.slice(2)}&autoplay=1&playsinline=1&rel=0&hl=ar&enablejsapi=1&origin=${encodeURIComponent(location.origin)}" title="فيديوهات قصيرة: ${name}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><div class="row"><button class="btn grow" data-a="short" data-id="1">اللي بعده</button><button class="btn soft grow" data-a="short" data-id="0">اللي قبله</button></div></div>`; };
+  const tell = (f, m) => f.contentWindow?.postMessage(JSON.stringify(m), YT), step = (f, func) => tell(f, { event: 'command', func, args: [] });
+  let skipped = 0;
+  function runShorts() { const f = $('.shorts iframe'); if (!f) return; skipped = 0; f.addEventListener('load', () => tell(f, { event: 'listening', id: 1, channel: 'widget' })); }
+  addEventListener('message', (e) => {
+    const f = $('.shorts iframe'); if (!f || e.origin !== YT || e.source !== f.contentWindow) return;
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.event === 'onError' && skipped++ < 5) setTimeout(() => step(f, 'nextVideo'), 600); if (m.event === 'infoDelivery' && m.info?.playerState === 1) skipped = 0;
+  });
   const watch = (list) => list.map(([name, about, id]) => `<button class="chan" data-a="play" data-id="${id}" data-name="${name}"><span class="go" aria-hidden="true">${icon('play')}</span><span class="grow"><b>${name}</b><br><span class="mute">${about}</span></span></button>`).join('');
   const HINTS = { news: 'رأيك في خبر النهارده', sport: 'رأيك في ماتش النهارده', film: 'فيلم شفته وعجبك', art: 'فنان أو أغنية بتحبها', money: 'سؤال أو معلومة', story: 'احكي قصة حصلتلك' };
   const dayNo = () => Math.floor((Date.now() + 10800000) / 86400000), storyOfDay = () => STORIES[dayNo() % STORIES.length], filmOfDay = () => FILMS[dayNo() % FILMS.length];
@@ -93,7 +104,7 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
   };
 
   const H = {
-    news: () => go('news'), async topic(_, id) { memo.topic = id; await reload(); }, play(el) { const d = modal(`<div class="row"><h2 class="grow">${esc(el.dataset.name)}</h2><button class="ico" data-x aria-label="قفل الفيديو">${icon('close')}</button></div><iframe src="https://www.youtube-nocookie.com/embed/videoseries?list=UU${esc(el.dataset.id.slice(2))}&playsinline=1&rel=0&hl=ar" title="فيديوهات ${esc(el.dataset.name)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p class="mute">عشان تختار فيديو تاني، افتح القايمة من جوه الفيديو أو اضغط التالي.</p>`, 'tv'); $('[data-x]', d).onclick = () => d.close(); }, topicPage(_, id) { memo.topic = id; return go('news'); },
+    news: () => go('news'), async topic(_, id) { memo.topic = id; await reload(); }, short(_, id) { const f = $('.shorts iframe'); if (f) step(f, Number(id) ? 'nextVideo' : 'previousVideo'); }, play(el) { const d = modal(`<div class="row"><h2 class="grow">${esc(el.dataset.name)}</h2><button class="ico" data-x aria-label="قفل الفيديو">${icon('close')}</button></div><iframe src="https://www.youtube-nocookie.com/embed/videoseries?list=UU${esc(el.dataset.id.slice(2))}&playsinline=1&rel=0&hl=ar" title="فيديوهات ${esc(el.dataset.name)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p class="mute">عشان تختار فيديو تاني، افتح القايمة من جوه الفيديو أو اضغط التالي.</p>`, 'tv'); $('[data-x]', d).onclick = () => d.close(); }, topicPage(_, id) { memo.topic = id; return go('news'); },
     room: (_, id) => go('room', { id }), roomInfo: (_, id) => go('roomInfo', { id }), answers: () => go('answers'), events: () => go('events'), event: (_, id) => go('event', { id }), market: () => go('market'), item: (_, id) => go('item', { id }),
     async vote(el, id) { const p = await call('vote', { post: id, option: Number(el.dataset.option) }); memo.feed.set(id, p); el.closest('.poll').outerHTML = poll(p); },
     newPoll(el) { modal(`<form class="col" data-f="poll" ${el.dataset.id ? `data-space="${el.dataset.id}"` : ''}><h2>استطلاع رأي</h2><label>السؤال<input name="text" maxlength="300" autocomplete="off" required></label>${[1, 2, 3, 4].map((n) => `<label>اختيار ${num(n)}${n > 2 ? ' (لو محتاجه)' : ''}<input name="o${n}" maxlength="80" autocomplete="off" ${n < 3 ? 'required' : ''}></label>`).join('')}${el.dataset.id ? '' : '<label>مين يشوفه<select name="audience"><option value="friends">أصحابي</option><option value="public">كل الناس</option></select></label>'}<button class="btn">انشر</button></form>`); },
@@ -132,5 +143,5 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
       const { id } = await call('createItem', { title: v.title, text: v.text, city: v.city, money: v.money, price: Number(n), media: await uploadPick(f) }); close(f); await go('item', { id });
     },
   };
-  return { poll, asked, tag, doors, extras, today, shortcuts, birthFields, birthValue, birthText, results, screens, H, F };
+  return { SHORTS, shorts, runShorts, poll, asked, tag, doors, extras, today, shortcuts, birthFields, birthValue, birthText, results, screens, H, F };
 }
