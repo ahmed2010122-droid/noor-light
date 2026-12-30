@@ -104,7 +104,8 @@ export function createMore({ db, tx, U, user, other, blocked, areFriends, note, 
       const day = dayOf(now());
       return { question: QUESTIONS[day % QUESTIONS.length], answered: !!db.get('SELECT 1 x FROM posts WHERE user=? AND question=?', me, day), answers: posts(me, 'p.question=?', [day], 50).length,
         birthdays: db.all(`SELECT ${U}, EXISTS(SELECT 1 FROM messages m WHERE m.a=${me} AND m.b=u.id AND m.created>? AND m.text LIKE '%🎂%') AS wished FROM friends f JOIN users u ON u.id=f.b WHERE f.a=? AND f.status='ok' AND u.banned=0 AND u.birth=? AND ${noBlock('u.id', me)}`, day * DAY - 3 * HOUR, me, monthDay(now())),
-        events: db.all(eventSql(me) + " AND e.at>? AND e.at<? AND (e.user=? OR EXISTS(SELECT 1 FROM going g WHERE g.event=e.id AND g.user=? AND g.answer='yes')) ORDER BY e.at LIMIT 3", now() - 2 * HOUR, now() + 2 * DAY, me, me) };
+        events: db.all(eventSql(me) + " AND e.at>? AND e.at<? AND NOT EXISTS(SELECT 1 FROM going g WHERE g.event=e.id AND g.user=? AND g.answer='no') ORDER BY e.at LIMIT 3", now() - 2 * HOUR, now() + 7 * DAY, me),
+        items: db.all(itemSql(me) + ' AND i.sold=0 ORDER BY i.id DESC LIMIT 8') };
     },
     answers(me) { const day = dayOf(now()); return { question: QUESTIONS[day % QUESTIONS.length], posts: posts(me, 'p.question=?', [day], 50) }; },
     vote(me, a) {

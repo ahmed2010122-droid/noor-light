@@ -24,6 +24,10 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
     + `<div class="card col quest"><h2>💡 سؤال اليوم</h2><p class="big">${esc(t.question)}</p>${t.answered ? '' : `<form class="col" data-f="answer"><input name="text" maxlength="500" autocomplete="off" placeholder="إجابتك" aria-label="إجابتك" required><div class="row"><select name="audience" class="grow" aria-label="مين يشوف إجابتك"><option value="friends">أصحابي</option><option value="public">كل الناس</option></select><button class="btn">جاوب</button></div></form>`}
       <button class="btn soft" data-a="answers">${t.answers ? `شوف الإجابات (${num(t.answers)})` : 'لسه مفيش إجابات'}</button></div>`;
   const shortcuts = '<button class="btn" data-a="news">📰 أخبار وقصص</button><div class="row"><button class="btn soft grow" data-a="market">🛒 بيع وشراء</button><button class="btn soft grow" data-a="events">📅 مناسبات</button></div>';
+  // The home page: a row that opens every section, then the story of the day and the newest items under the composer.
+  const doors = `<div class="strip doors" tabindex="0" aria-label="أقسام التطبيق">${[['topicPage', 'sport', '⚽', 'رياضة'], ['topicPage', 'art', '🎬', 'فن'], ['topicPage', 'money', '💰', 'اقتصاد'], ['topicPage', 'story', '📖', 'قصص'], ['market', '', '🛒', 'بيع وشراء'], ['events', '', '📅', 'مناسبات'], ['newRoom', '', '💬', 'جروب جديد']].map(([a, id, e, l]) => `<button data-a="${a}" data-id="${id}"><span class="emo" aria-hidden="true">${e}</span>${l}</button>`).join('')}</div>`;
+  const extras = (t) => { const s = storyOfDay(); return `<button class="card" data-a="topicPage" data-id="story" style="text-align:start"><b>📖 قصة اليوم: ${s[0]}</b><p class="mute clip">${s[1]}</p></button>`
+    + (t.items.length ? `<div class="row"><h2 class="grow">🛒 جديد في بيع وشراء</h2><button class="reply" data-a="market">الكل</button></div><div class="strip" tabindex="0" aria-label="إعلانات جديدة">${t.items.map(tile).join('')}</div>` : ''); };
   const birthFields = (b) => `<fieldset class="row"><legend>عيد ميلادك (اختياري، بيظهر لأصحابك من غير السنة)</legend><select name="day" aria-label="اليوم"><option value="">اليوم</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${b && +b.slice(3) === i + 1 ? 'selected' : ''}>${num(i + 1)}</option>`).join('')}</select><select name="month" aria-label="الشهر"><option value="">الشهر</option>${MONTHS.map((m, i) => `<option value="${i + 1}" ${b && +b.slice(0, 2) === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></fieldset>`;
   const birthValue = (v) => { if (!v.day && !v.month) return ''; if (!v.day || !v.month) throw new Error('اختار اليوم والشهر'); return String(v.month).padStart(2, '0') + '-' + String(v.day).padStart(2, '0'); };
   const tile = (i) => `<button class="card goods" data-a="item" data-id="${i.id}">${i.media ? `<img src="${esc(media(i.media))}" alt="" loading="lazy">` : `<span class="noimg">${icon('photo')}</span>`}<b>${price(i)}</b><span>${esc(i.title)}</span><small class="mute">${esc(i.city)}${i.sold ? '، اتباع' : ''}</small></button>`;
@@ -86,7 +90,7 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
   };
 
   const H = {
-    news: () => go('news'), async topic(_, id) { memo.topic = id; await reload(); },
+    news: () => go('news'), async topic(_, id) { memo.topic = id; await reload(); }, topicPage(_, id) { memo.topic = id; return go('news'); },
     room: (_, id) => go('room', { id }), roomInfo: (_, id) => go('roomInfo', { id }), answers: () => go('answers'), events: () => go('events'), event: (_, id) => go('event', { id }), market: () => go('market'), item: (_, id) => go('item', { id }),
     async vote(el, id) { const p = await call('vote', { post: id, option: Number(el.dataset.option) }); memo.feed.set(id, p); el.closest('.poll').outerHTML = poll(p); },
     newPoll(el) { modal(`<form class="col" data-f="poll" ${el.dataset.id ? `data-space="${el.dataset.id}"` : ''}><h2>استطلاع رأي</h2><label>السؤال<input name="text" maxlength="300" autocomplete="off" required></label>${[1, 2, 3, 4].map((n) => `<label>اختيار ${num(n)}${n > 2 ? ' (لو محتاجه)' : ''}<input name="o${n}" maxlength="80" autocomplete="off" ${n < 3 ? 'required' : ''}></label>`).join('')}${el.dataset.id ? '' : '<label>مين يشوفه<select name="audience"><option value="friends">أصحابي</option><option value="public">كل الناس</option></select></label>'}<button class="btn">انشر</button></form>`); },
@@ -125,5 +129,5 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
       const { id } = await call('createItem', { title: v.title, text: v.text, city: v.city, money: v.money, price: Number(n), media: await uploadPick(f) }); close(f); await go('item', { id });
     },
   };
-  return { poll, asked, tag, today, shortcuts, birthFields, birthValue, birthText, results, screens, H, F };
+  return { poll, asked, tag, doors, extras, today, shortcuts, birthFields, birthValue, birthText, results, screens, H, F };
 }
