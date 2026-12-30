@@ -129,7 +129,7 @@ const screens = {
     return { root: true, brand: true, html: `<div class="stories"><button class="add" data-a="newStory">${`<span class="av">${icon('plus')}</span>`}<span>ستوري جديد</span></button>
       ${st.map((s) => `<button class="${s.items.every((x) => x.seen) || s === mine ? 'seen' : ''}" data-a="story" data-id="${s.user}">${av(s, '', s.user)}<span>${s === mine ? 'قصتك' : esc(s.name)}</span></button>`).join('')}</div>
       <div class="list"><div class="tabs" role="group" aria-label="الدواير">${Object.entries({ all: 'الكل', ...CIRCLES }).map(([k, v]) => `<button data-a="circle" data-id="${k}" aria-pressed="${memo.circle === k}">${v}</button>`).join('')}</div>
-      ${/; wv\)/.test(navigator.userAgent) && !window.NoorPhone ? '<p class="card"><b>فيه نسخة جديدة بالإشعارات</b><br><span class="mute">افتح <bdi dir="ltr">noor-light-1.onrender.com/app</bdi> من Chrome، ونزّلها فوق النسخة دي. حسابك مش هيتمسح.</span></p>' : ''}${me.mail === 'add' ? '<button class="card" data-a="settings" style="text-align:start"><b>أكّد إيميلك</b><br><span class="mute">من غيره مش هتقدر ترجّع حسابك لو نسيت كلمة السر. اضغط هنا، دقيقة واحدة.</span></button>' : ''}${now ? more.doors + more.today(now) : ''}${composer()}${now ? more.extras(now) : ''}<div class="col" id="posts">${posts(feed, memo.circle === 'all' ? 'لسه مفيش منشورات. اكتب أول منشور، أو دوّر على أصحابك من علامة البحث.' : 'مفيش منشورات في الدايرة دي. افتح حساب أي صاحب ليك وحطه في الدايرة.')}</div></div>` };
+      ${/; wv\)/.test(navigator.userAgent) && !window.NoorPhone ? '<p class="card"><b>فيه نسخة جديدة بالإشعارات</b><br><span class="mute">افتح <bdi dir="ltr">noor-light-1.onrender.com/app</bdi> من Chrome، ونزّلها فوق النسخة دي. حسابك مش هيتمسح.</span></p>' : ''}${me.mail === 'add' ? '<button class="card" data-a="settings" style="text-align:start"><b>أكّد إيميلك</b><br><span class="mute">من غيره مش هتقدر ترجّع حسابك لو نسيت كلمة السر. اضغط هنا، دقيقة واحدة.</span></button>' : ''}${now ? more.notice(now.notice) + more.doors + more.today(now) : ''}${composer()}${now ? more.extras(now) : ''}<div class="col" id="posts">${posts(feed, memo.circle === 'all' ? 'لسه مفيش منشورات. اكتب أول منشور، أو دوّر على أصحابك من علامة البحث.' : 'مفيش منشورات في الدايرة دي. افتح حساب أي صاحب ليك وحطه في الدايرة.')}</div></div>` };
   },
   async browse() {
     return { root: true, title: 'تصفح', html: `<div class="list">${backend.demo ? '' : more.shortcuts}${searchBox(memo.find, 'دوّر على ناس وجروبات ومنشورات')}<div class="col" id="results">${await results.browse(memo.find)}</div></div>` };
@@ -184,7 +184,7 @@ const screens = {
   },
   async settings() {
     const [blocked, acc] = await Promise.all([call('blockedList'), backend.demo ? null : call('account')]);
-    return { title: 'الإعدادات', html: `<div class="list">${me.admin ? '<button class="btn" data-a="stats">أرقام التطبيق</button><button class="btn soft" data-a="reports">مراجعة البلاغات</button>' : ''}
+    return { title: 'الإعدادات', html: `<div class="list">${me.admin ? '<button class="btn" data-a="stats">أرقام التطبيق</button><button class="btn soft" data-a="editNotice">رسالة من الإدارة</button><button class="btn soft" data-a="reports">مراجعة البلاغات</button>' : ''}
       ${window.NoorPhone ? '<button class="btn soft" data-a="pushTest">جرّب الإشعارات</button>' : ''}<h2>شكل التطبيق</h2><div class="tabs" role="group" aria-label="شكل التطبيق">${[['light', 'فاتح'], ['dark', 'ليلي']].map(([k, l]) => `<button data-a="theme" data-id="${k}" aria-pressed="${(document.documentElement.dataset.theme || 'light') === k}">${l}</button>`).join('')}</div>
       ${acc ? `<form class="card col" data-f="contact"><h2>بيانات الحساب</h2><p class="mute">الإيميل عشان ترجّع كلمة السر لو نسيتها، ورقم الجوال عشان تدخل بيه. الإيميل والرقم مش بيظهروا لحد من المستخدمين.</p>
         <label>الإيميل<input name="email" type="email" dir="ltr" maxlength="120" autocomplete="email" value="${esc(acc.email)}"></label>
@@ -585,7 +585,7 @@ const F = {
   async message(f, v) { if (!v.text.trim()) return; await sendTo(f, { text: v.text }); f.reset(); await draw(); $('#msg')?.focus(); },
 };
 
-const more = createMoreUI({ call, media: backend.media, esc, num, icon, av, ago, modal, ask, menu, toast, go, reload, back: () => H.back(), me: () => me, posts, person, chatBar, msgRow, searchBox, report, uploadPick, photoButton, $, memo });
+const more = createMoreUI({ rich, call, media: backend.media, esc, num, icon, av, ago, modal, ask, menu, toast, go, reload, back: () => H.back(), me: () => me, posts, person, chatBar, msgRow, searchBox, report, uploadPick, photoButton, $, memo });
 Object.assign(screens, more.screens); Object.assign(results, more.results); Object.assign(H, more.H); Object.assign(F, more.F);
 
 async function guard(fn, el) {

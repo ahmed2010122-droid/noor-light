@@ -49,6 +49,7 @@ export function createMore({ db, tx, U, user, other, blocked, areFriends, note, 
   // ---- events, items ----
   const eventSql = (me) => `SELECT e.*, u.name, u.avatar, (SELECT COUNT(*) FROM going g WHERE g.event=e.id AND g.answer='yes') AS coming, (SELECT answer FROM going g WHERE g.event=e.id AND g.user=${me}) AS answer
     FROM events e JOIN users u ON u.id=e.user WHERE u.banned=0 AND ${noBlock('e.user', me)} AND (e.user=${me} OR e.audience='public' OR EXISTS(SELECT 1 FROM friends f WHERE f.a=e.user AND f.b=${me} AND f.status='ok'))`;
+  const noticeNow = () => { const r = db.get("SELECT value FROM config WHERE name='notice'"); return r ? JSON.parse(r.value) : null; };
   const event = (me, id) => { const e = db.get(eventSql(me) + ' AND e.id=?', int(id)) ?? gone(); return { ...e, mine: e.user === me }; };
   const itemSql = (me) => `SELECT i.*, u.name, u.username, u.avatar FROM items i JOIN users u ON u.id=i.user WHERE u.banned=0 AND ${noBlock('i.user', me)}`;
   const item = (me, id) => { const i = db.get(itemSql(me) + ' AND i.id=?', int(id)) ?? gone(); return { ...i, mine: i.user === me }; };
@@ -94,6 +95,12 @@ export function createMore({ db, tx, U, user, other, blocked, areFriends, note, 
       const name = `${user(me).name} في ${r.name}`;
       for (const p of people(r.id)) if (p.id !== me && !blocked(me, p.id)) { emit(p.id, 'message'); push(p.id, { kind: 'room', name, ref: r.id, tag: 'room:' + r.id }); }
     },
+    // One message from the admin stays at the top of everyone's home page until the admin changes or removes it.
+    setNotice(me, a) {
+      if (!user(me)?.admin) fail(403, 'ده للمشرف بس'); const words = text(a.text, 500, 'الرسالة', false);
+      if (words) db.run("INSERT OR REPLACE INTO config(name,value) VALUES('notice',?)", JSON.stringify({ text: words, at: now() })); else db.run("DELETE FROM config WHERE name='notice'");
+    },
+    notice: () => ({ notice: noticeNow() }),
     hideRoomMessage(me, { id }) { const m = db.get('SELECT id, room FROM room_messages WHERE id=? AND gone=0', int(id)) ?? gone(); room(me, m.room); db.run('INSERT OR IGNORE INTO room_hidden(user,message) VALUES(?,?)', me, m.id); },
     deleteRoomMessage(me, { id }) {
       const m = db.get('SELECT * FROM room_messages WHERE id=? AND user=? AND gone=0', int(id), me) ?? gone();
@@ -106,7 +113,7 @@ export function createMore({ db, tx, U, user, other, blocked, areFriends, note, 
     today(me) {
       const day = dayOf(now());
       return { question: QUESTIONS[day % QUESTIONS.length], answered: !!db.get('SELECT 1 x FROM posts WHERE user=? AND question=?', me, day), answers: posts(me, 'p.question=?', [day], 50).length,
-        birthdays: db.all(`SELECT ${U}, EXISTS(SELECT 1 FROM messages m WHERE m.a=${me} AND m.b=u.id AND m.created>? AND m.text LIKE '%🎂%') AS wished FROM friends f JOIN users u ON u.id=f.b WHERE f.a=? AND f.status='ok' AND u.banned=0 AND u.birth=? AND ${noBlock('u.id', me)}`, day * DAY - 3 * HOUR, me, monthDay(now())),
+        notice: noticeNow(), birthdays: db.all(`SELECT ${U}, EXISTS(SELECT 1 FROM messages m WHERE m.a=${me} AND m.b=u.id AND m.created>? AND m.text LIKE '%🎂%') AS wished FROM friends f JOIN users u ON u.id=f.b WHERE f.a=? AND f.status='ok' AND u.banned=0 AND u.birth=? AND ${noBlock('u.id', me)}`, day * DAY - 3 * HOUR, me, monthDay(now())),
         events: db.all(eventSql(me) + " AND e.at>? AND e.at<? AND NOT EXISTS(SELECT 1 FROM going g WHERE g.event=e.id AND g.user=? AND g.answer='no') ORDER BY e.at LIMIT 3", now() - 2 * HOUR, now() + 7 * DAY, me),
         items: db.all(itemSql(me) + ' AND i.sold=0 ORDER BY i.id DESC LIMIT 8') };
     },

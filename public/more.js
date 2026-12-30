@@ -1,7 +1,7 @@
 import { STORIES, FILMS } from './stories.js';
 
 // Screens for group chats, polls, the question of the day, birthdays, events and the market.
-export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask, menu, toast, go, reload, back, me, posts, person, chatBar, msgRow, searchBox, report, uploadPick, photoButton, $, memo }) {
+export function createMoreUI({ rich, call, media, esc, num, icon, av, ago, modal, ask, menu, toast, go, reload, back, me, posts, person, chatBar, msgRow, searchBox, report, uploadPick, photoButton, $, memo }) {
   const digits = (v) => String(v ?? '').replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x6f0);
   const MONEY = { SAR: 'ريال', EGP: 'جنيه' };
   const price = (i) => i.price ? `${num(i.price)} ${MONEY[i.money]}` : 'مجاني';
@@ -19,6 +19,7 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
     return `<div class="poll" data-poll="${p.id}">${p.options.map((o) => { const part = all ? Math.round((o.votes / all) * 100) : 0; return `<button data-a="vote" data-id="${p.id}" data-option="${o.id}" aria-pressed="${p.voted === o.id}">${show ? `<i style="width:${part}%"></i>` : ''}<span class="grow">${esc(o.text)}</span>${show ? `<b>${num(part)}٪</b>` : ''}</button>`; }).join('')}<p class="mute">${all ? `الأصوات: ${num(all)}` : 'لسه محدش صوّت'}${show ? '' : '. صوّت عشان تشوف النتيجة'}</p></div>`;
   }
   const asked = (p) => p.ask ? `<p class="asked">💡 ${esc(p.ask)}</p>` : '';
+  const notice = (n) => n ? `<section class="card notice" aria-label="رسالة من الإدارة"><div class="row"><b class="grow">📌 رسالة من الإدارة</b>${me().admin ? '<button class="reply" data-a="editNotice">تعديل</button>' : ''}</div><p class="text">${rich(n.text)}</p><span class="mute">${ago(n.at)}</span></section>` : '';
   const today = (t) => t.birthdays.map((u) => `<div class="card row">${av(u)}<p class="grow"><b>عيد ميلاد ${esc(u.name)} النهارده 🎂</b></p>${u.wished ? '<span class="mute">هنّيته</span>' : `<button class="btn" data-a="wish" data-id="${u.id}" data-name="${esc(u.name)}">هنّيه</button>`}</div>`).join('')
     + t.events.map((e) => `<button class="card" data-a="event" data-id="${e.id}" style="text-align:start"><b>📅 ${esc(e.title)}</b><br><span class="mute">${when(e.at)}، ${esc(e.place)}</span></button>`).join('')
     + `<div class="card col quest"><h2>💡 سؤال اليوم</h2><p class="big">${esc(t.question)}</p>${t.answered ? '' : `<form class="col" data-f="answer"><input name="text" maxlength="500" autocomplete="off" placeholder="إجابتك" aria-label="إجابتك" required><div class="row"><select name="audience" class="grow" aria-label="مين يشوف إجابتك"><option value="friends">أصحابي</option><option value="public">كل الناس</option></select><button class="btn">جاوب</button></div></form>`}
@@ -133,6 +134,8 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
     async renameRoom(el, id) { const name = await ask('اسم الجروب الجديد', 'حفظ', { label: 'الاسم' }); if (name) { await call('roomName', { id, name }); await reload(); } },
     async dropPerson(el, id) { if (await ask(`تشيل ${el.dataset.name} من الجروب؟`, 'شيله')) { await call('roomRemove', { id: Number(el.dataset.room), user: id }); await reload(); } },
     async leaveRoom(_, id) { if (await ask('تخرج؟ مش هتشوف الرسايل بعد كده.', 'اخرج')) { await call('roomRemove', { id }); toast('خرجت'); back(); back(); } },
+    async editNotice() { const { notice: n } = await call('notice'); modal(`<form class="col" data-f="notice"><h2>رسالة من الإدارة</h2><p class="mute">بتظهر ثابتة فوق في الرئيسية لكل الناس، وإنت بس اللي تقدر تغيّرها أو تشيلها.</p><textarea name="text" rows="5" maxlength="500" aria-label="الرسالة" placeholder="اكتب رسالتك" required>${esc(n?.text ?? '')}</textarea><button class="btn">انشرها</button>${n ? '<button type="button" class="btn bad" data-a="dropNotice">شيل الرسالة</button>' : ''}</form>`); },
+    async dropNotice(el) { await call('setNotice', { text: '' }); el.closest('dialog').close(); toast('الرسالة اتشالت'); await reload(); },
     async roomMessageMenu(el, id) {
       const k = await menu([el.dataset.mine && ['del', 'حذف من عند الكل'], ['hide', 'حذف من عندي بس'], !el.dataset.mine && ['report', 'بلاغ عن الرسالة']]);
     if (k === 'hide' && await ask('تحذف الرسالة من عندك؟ هتفضل ظاهرة عند غيرك.', 'حذف')) { await call('hideRoomMessage', { id }); toast('الرسالة اتحذفت من عندك'); await reload(); }
@@ -152,6 +155,7 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
   };
 
   const F = {
+    async notice(f, v) { await call('setNotice', { text: v.text }); f.closest('dialog').close(); toast('الرسالة ظهرت لكل الناس'); await reload(); },
     async topicPost(f, v) { if (!v.text.trim() && !f.querySelector('.pick img')) return f.elements.text.focus(); await call('createPost', { text: v.text, audience: v.audience, topic: memo.topic, media: await uploadPick(f) }); toast('اتنشر'); await reload(); },
     async poll(f, v) { await call('createPost', { text: v.text, audience: v.audience, space: f.dataset.space ? Number(f.dataset.space) : null, poll: [v.o1, v.o2, v.o3, v.o4] }); close(f); toast('الاستطلاع اتنشر'); await reload(); },
     async answer(f, v) { await call('createPost', { text: v.text, audience: v.audience, question: true }); toast('إجابتك اتنشرت'); await reload(); },
@@ -163,5 +167,5 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
       const { id } = await call('createItem', { title: v.title, text: v.text, city: v.city, money: v.money, price: Number(n), media: await uploadPick(f) }); close(f); await go('item', { id });
     },
   };
-  return { found, videos, SHORTS, shorts, runShorts, poll, asked, tag, doors, extras, today, shortcuts, birthFields, birthValue, birthText, results, screens, H, F };
+  return { notice, found, videos, SHORTS, shorts, runShorts, poll, asked, tag, doors, extras, today, shortcuts, birthFields, birthValue, birthText, results, screens, H, F };
 }

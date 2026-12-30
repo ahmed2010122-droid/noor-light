@@ -390,6 +390,11 @@ test('removing a message from my own view', async () => {
   assert.equal((await q.do('room', { id: r.id })).messages.length, 0); assert.equal((await p.do('room', { id: r.id })).messages.length, 1);
 });
 
+test('a message from the admin', async () => {
+  const p = await join('an1'); await p.no(403, 'setNotice', { text: 'x' }); assert.equal((await p.do('today')).notice, null); await boss.do('setNotice', { text: ' hello all ' }); assert.equal((await p.do('today')).notice.text, 'hello all');
+  await p.no(403, 'setNotice', { text: '' }); await boss.no(400, 'setNotice', { text: 'x'.repeat(501) }); await boss.do('setNotice', { text: '' }); assert.equal((await p.do('today')).notice, null);
+});
+
 test('news and stories by subject', async () => {
   const p = await join('tt1'), z = await join('tt2'); await p.no(400, 'createPost', { text: 'x', topic: 'politics' }); const x = await p.do('createPost', { text: 'goal', topic: 'sport', audience: 'public' }), y = await p.do('createPost', { text: 'mine', topic: 'sport', audience: 'friends' });
   assert.deepEqual((await z.do('topic', { topic: 'sport' })).map((i) => i.id), [x.id]); assert.deepEqual((await p.do('topic', { topic: 'sport' })).map((i) => i.id), [y.id, x.id]); assert.equal((await z.do('topic', { topic: 'art' })).length, 0); await z.no(400, 'topic', { topic: '' });
