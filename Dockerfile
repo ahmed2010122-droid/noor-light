@@ -1,6 +1,6 @@
 FROM node:22-slim
 WORKDIR /app
-COPY package.json package-lock.json server.js core.js more.js keep.js push.js reset-password.js ./
+COPY package.json package-lock.json server.js core.js more.js daily.js keep.js push.js reset-password.js ./
 RUN npm ci --omit=dev
 COPY public ./public
 ENV NODE_ENV=production DATA_DIR=/data TRUST_PROXY=1

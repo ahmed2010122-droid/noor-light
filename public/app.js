@@ -32,7 +32,7 @@ const PATHS = {
 const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`;
 const LOGO = '<svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M9 29V18a7 7 0 0 1 14 0v11z" fill="#FFC93C"/><path d="M16 3v4M6 7l3 3M26 7l-3 3M2 17h3M27 17h3" stroke="#fff" stroke-width="2.500" stroke-linecap="round" fill="none"/></svg>';
 const TINT = ['#F6D98A', '#BFD9D3', '#EBC3AC', '#D5DDA9', '#C5D3EA'];
-const av = (u, cls = '', id = u.id) => `<span class="av ${cls}" style="background:${TINT[Number(id) % 5] || TINT[0]}" aria-hidden="true">${u.avatar ? `<img src="${esc(backend.media(u.avatar))}" alt="">` : esc([...String(u.name || '؟')][0])}</span>`;
+const av = (u, cls = '', id = u.id) => `<span class="av ${cls}" style="background:${TINT[Number(id) % 5] || TINT[0]}" aria-hidden="true">${u.username === 'noor-light' ? LOGO : u.avatar ? `<img src="${esc(backend.media(u.avatar))}" alt="">` : esc([...String(u.name || '؟')][0])}</span>`;
 function ago(t) {
   const s = (Date.now() - t) / 1000, rtf = new Intl.RelativeTimeFormat('ar-EG'), f = { format: (n, unit) => rtf.format(n, unit).replace(/^قبل/, 'من') };
   if (s < 60) return 'دلوقتي'; if (s < 3600) return f.format(-Math.floor(s / 60), 'minute'); if (s < 86400) return f.format(-Math.floor(s / 3600), 'hour');
@@ -97,7 +97,7 @@ function card(p) {
   return `<article class="card post" data-post="${p.id}"><div class="row">
     <button data-a="profile" data-id="${p.user}" aria-label="حساب ${esc(p.name)}">${av(p, '', p.user)}</button>
     <div class="grow"><button class="who" data-a="${p.spaceKind === 'page' ? 'space' : 'profile'}" data-id="${p.spaceKind === 'page' ? p.space : p.user}">${esc(p.spaceKind === 'page' ? p.spaceName : p.name)}</button>
-    <div class="mute">${p.space && p.spaceKind === 'group' ? `<button data-a="space" data-id="${p.space}" style="text-decoration:underline">${place(p)}</button>` : p.space ? 'صفحة' : place(p)}${more.tag(p)}، ${ago(p.created)}</div></div>
+    <div class="mute">${p.space && p.spaceKind === 'group' ? `<button data-a="space" data-id="${p.space}" style="text-decoration:underline">${place(p)}</button>` : p.space ? 'صفحة' : p.username === 'noor-light' ? 'حساب التطبيق' : place(p)}${more.tag(p)}، ${ago(p.created)}</div></div>
     <button class="ico" data-a="postMenu" data-id="${p.id}" aria-label="خيارات المنشور">${icon('more')}</button></div>
     ${more.asked(p)}${p.text ? `<p class="text">${rich(p.text)}</p>` : ''}${more.poll(p)}
     ${p.media ? (p.kind === 'reel' ? `<video src="${esc(backend.media(p.media))}" controls playsinline preload="metadata"></video>` : `<img src="${esc(backend.media(p.media))}" alt="صورة من ${esc(p.name)}" loading="lazy">`) : ''}
@@ -166,7 +166,7 @@ const screens = {
     const u = await call('profile', { id: id ?? me.id });
     return { root: !id, title: u.mine ? 'حسابي' : u.name, right: u.mine ? `<button class="ico" data-a="settings" aria-label="الإعدادات">${icon('gear')}</button>` : `<button class="ico" data-a="userMenu" data-id="${u.id}" aria-label="خيارات">${icon('more')}</button>`,
       html: `<div class="hero">${av(u, 'big')}<h1>${esc(u.name)}</h1><bdi class="mute">@${esc(u.username)}</bdi>${u.bio ? `<p class="text">${esc(u.bio)}</p>` : ''}${u.birth ? `<p class="mute">🎂 ${more.birthText(u.birth)}</p>` : ''}
-        <div class="row">${u.mine ? `<button class="btn" data-a="editProfile">تعديل الحساب</button><button class="btn soft" data-a="friends">أصحابي ${num(u.friends)}</button>${backend.demo ? '' : '<button class="btn soft" data-a="invite">ادعي أصحابك</button>'}` : `${relation(u)}${u.relation === 'friend' ? `<button class="btn" data-a="chat" data-id="${u.id}">رسالة</button>` : ''}`}</div></div>
+        <div class="row">${u.mine ? `<button class="btn" data-a="editProfile">تعديل الحساب</button><button class="btn soft" data-a="friends">أصحابي ${num(u.friends)}</button>${backend.demo ? '' : '<button class="btn soft" data-a="invite">ادعي أصحابك</button>'}` : `${u.username === 'noor-light' ? '' : relation(u)}${u.relation === 'friend' ? `<button class="btn" data-a="chat" data-id="${u.id}">رسالة</button>` : ''}`}</div></div>
       <div class="list">${u.relation === 'friend' ? `<label class="card">${esc(u.name)} في دايرة<select data-circle="${u.id}">${Object.entries({ '': 'من غير دايرة', ...CIRCLES }).map(([k, v]) => `<option value="${k}" ${u.circle === k ? 'selected' : ''}>${v}</option>`).join('')}</select><span class="mute">الدايرة بتحدد مين يشوف منشوراتك، والاختيار ده مش بيظهر لحد غيرك.</span></label>` : ''}
       <div class="col" id="posts">${posts(u.posts, u.mine ? 'لسه منشرتش حاجة.' : 'مفيش منشورات متاحة ليك.')}</div></div>` };
   },

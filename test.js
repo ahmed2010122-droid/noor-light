@@ -19,7 +19,7 @@ before(async () => {
     const m = JSON.parse(b).message; pushes.push({ url: q.url, auth: q.headers.authorization, ...m });
     s.writeHead(m.token.startsWith('gone') ? 404 : 200).end('{}');
   }).listen(3976);
-  server = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_USERNAME: 'boss', TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', OWNER_NAME: '<b>x', CONTACT_EMAIL: 'a@b.c', FIREBASE_KEY: Buffer.from(JSON.stringify({ project_id: 'noor-light', client_email: 'x@y.z', private_key: keys.privateKey })).toString('base64'), FIREBASE_API: 'http://127.0.0.1:3976', PUSH_TEST_MS: '20', REQUIRE_EMAIL: '0', BREVO_API_KEY: 'k', MAIL_FROM: 'from@x.com', MAIL_API: 'http://127.0.0.1:3978/' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  server = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_USERNAME: 'boss', TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', OWNER_NAME: '<b>x', CONTACT_EMAIL: 'a@b.c', FIREBASE_KEY: Buffer.from(JSON.stringify({ project_id: 'noor-light', client_email: 'x@y.z', private_key: keys.privateKey })).toString('base64'), FIREBASE_API: 'http://127.0.0.1:3976', APP_POSTS: '0', PUSH_TEST_MS: '20', REQUIRE_EMAIL: '0', BREVO_API_KEY: 'k', MAIL_FROM: 'from@x.com', MAIL_API: 'http://127.0.0.1:3978/' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 50; i++) { try { await fetch(base + 'health'); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   throw new Error('server did not start');
 });
@@ -233,7 +233,7 @@ test('sign in with a phone number or email', async () => {
 });
 
 test('a new account opens only after its email is confirmed', async () => {
-  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'noor-')), at = 'http://127.0.0.1:3979/', env = { ...process.env, PORT: 3979, DATA_DIR: dir2, BREVO_API_KEY: 'k', MAIL_FROM: 'from@x.com', MAIL_API: 'http://127.0.0.1:3978/' };
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'noor-')), at = 'http://127.0.0.1:3979/', env = { ...process.env, PORT: 3979, APP_POSTS: '0', DATA_DIR: dir2, BREVO_API_KEY: 'k', MAIL_FROM: 'from@x.com', MAIL_API: 'http://127.0.0.1:3978/' };
   const start = async (extra) => { const s = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...env, ...extra }, stdio: ['ignore', 'ignore', 'inherit'] }); for (let i = 0; i < 50; i++) { try { await fetch(at + 'health'); break; } catch { await new Promise((r) => setTimeout(r, 100)); } } return s; };
   const stop = (s) => new Promise((r) => { s.on('exit', r); s.kill(); }), who = () => Object.assign(new Person(), { base: at });
   let s = await start({ REQUIRE_EMAIL: '0' });
@@ -334,6 +334,17 @@ test('polls, question of the day and birthdays', async () => {
   const now = new Date(Date.now() + 3 * 3600000).toISOString().slice(5, 10); await p.no(400, 'setBirth', { birth: '02-31' }); await p.no(400, 'setBirth', { birth: 'x' }); await p.do('setBirth', { birth: now });
   t = await q.do('today'); assert.deepEqual([t.birthdays[0].id, !!t.birthdays[0].wished], [p.id, false]); await q.do('send', { user: p.id, text: 'happy 🎂' }); assert.ok((await q.do('today')).birthdays[0].wished);
   assert.equal((await z.do('today')).birthdays.length, 0); assert.equal((await z.do('profile', { id: p.id })).birth, ''); assert.equal((await q.do('profile', { id: p.id })).birth, now);
+});
+
+test("the app's own account posts, and is never a person", async () => {
+  const { DatabaseSync } = await import('node:sqlite'), { SCHEMA, migrate, createCore } = await import('./core.js'), s = new DatabaseSync(':memory:'); s.exec('PRAGMA foreign_keys=ON;' + SCHEMA);
+  const d = { all: (q, ...x) => s.prepare(q).all(...x), get: (q, ...x) => s.prepare(q).get(...x), run: (q, ...x) => s.prepare(q).run(...x) }; migrate(d); let t = Date.UTC(2027, 2, 5, 5, 30);
+  const core = createCore(d, { now: () => t, daily: true }), one = core.createUser({ name: 'one', username: 'one', admin: 1 }), count = () => d.get('SELECT COUNT(*) n FROM posts').n; assert.throws(() => core.createUser({ name: 'x', username: 'noor-light' }));
+  core.cleanup(); assert.equal(count(), 6); core.cleanup(); assert.equal(count(), 6); const feed = core.call('feed', one, {}); assert.equal(feed.length, 6); assert.ok(feed[0].text.includes('مش شخص')); assert.ok(feed.some((p) => p.options)); const host = feed[0].user;
+  t += 5 * 3600000; core.cleanup(); core.cleanup(); assert.equal(count(), 7); t += 86400000 * 3; core.cleanup(); assert.equal(count(), 8);
+  assert.equal(core.call('people', one, {}).length, 0); assert.throws(() => core.call('befriend', one, { user: host, act: 'add' })); assert.deepEqual([core.call('stats', one).users, core.call('stats', one).posts.week], [1, 0]);
+  core.call('like', one, { id: feed[0].id }); core.call('comment', one, { post: feed[0].id, text: 'hi' }); assert.equal(d.get('SELECT COUNT(*) n FROM notes').n, 0);
+  core.call('report', one, { kind: 'user', ref: host }); core.call('resolve', one, { id: core.call('reports', one)[0].id, remove: true }); t += 86400000; core.cleanup(); assert.equal(count(), 8); assert.equal(core.call('feed', one, {}).length, 0);
 });
 
 test('news and stories by subject', async () => {

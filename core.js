@@ -3,6 +3,7 @@
 // The server uses it with a SQLite file. The browser demo uses the same file with an in-memory SQLite.
 
 import { MORE, createMore } from './more.js';
+import { HOST, runHost } from './daily.js';
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, name TEXT NOT NULL, pass TEXT NOT NULL DEFAULT '', bio TEXT NOT NULL DEFAULT '', avatar TEXT, admin INTEGER NOT NULL DEFAULT 0, banned INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
@@ -81,7 +82,7 @@ export function cleanUsername(v) {
  * @param push      (userId, { kind, name, ref, tag }) => true when the person has a phone that can be notified
  * @param dropMedia (id) => void, deletes an uploaded file
  */
-export function createCore(db, { emit = () => {}, push = () => false, dropMedia = () => {}, now = Date.now, iceServers = [] } = {}) {
+export function createCore(db, { emit = () => {}, push = () => false, dropMedia = () => {}, now = Date.now, iceServers = [], daily = false } = {}) {
   const tx = (fn) => { db.run('BEGIN'); try { const r = fn(); db.run('COMMIT'); return r; } catch (e) { db.run('ROLLBACK'); throw e; } };
   const U = 'u.id, u.name, u.username, u.avatar';
   const user = (id) => db.get(`SELECT ${U}, u.bio, u.admin FROM users u WHERE u.id=? AND u.banned=0`, id);
@@ -90,7 +91,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
   const other = (me, id) => { const u = user(int(id)); if (!u || blocked(me, u.id)) gone(); return u; };
 
   const note = (to, actor, kind, ref = 0) => {
-    if (to === actor) return;
+    if (to === actor || db.get('SELECT 1 x FROM users WHERE id=? AND username=?', to, HOST)) return;
     db.run('DELETE FROM notes WHERE user=? AND actor=? AND kind=? AND ref=?', to, actor, kind, ref);
     db.run('INSERT INTO notes(user,actor,kind,ref,created) VALUES(?,?,?,?,?)', to, actor, kind, ref, now());
     emit(to, 'note');
@@ -303,7 +304,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     people(me, { q }) {
       return db.all(`SELECT ${U}, (SELECT status FROM friends f WHERE f.a=${me} AND f.b=u.id) AS sent, (SELECT status FROM friends f WHERE f.a=u.id AND f.b=${me}) AS got,
           (SELECT COUNT(*) FROM friends x JOIN friends y ON y.a=x.b AND y.b=u.id AND y.status='ok' WHERE x.a=${me} AND x.status='ok') AS mutual
-        FROM users u WHERE u.id<>${me} AND u.banned=0 AND u.id NOT IN (SELECT user FROM pending) AND (u.name LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\')
+        FROM users u WHERE u.id<>${me} AND u.banned=0 AND u.username<>'${HOST}' AND u.id NOT IN (SELECT user FROM pending) AND (u.name LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\')
           AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.a=u.id AND k.b=${me}) OR (k.a=${me} AND k.b=u.id))
           ${String(q ?? '').trim() ? '' : `AND NOT EXISTS(SELECT 1 FROM friends f WHERE f.a=${me} AND f.b=u.id AND f.status='ok')`}
         ORDER BY got IS NULL, mutual DESC, u.id DESC LIMIT 40`, like(q), like(q));
@@ -312,7 +313,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     requests: (me) => db.all(`SELECT ${U} FROM friends f JOIN users u ON u.id=f.a WHERE f.b=? AND f.status='pending' AND u.banned=0`, me),
     befriend(me, a) {
       const u = other(me, a.user); if (u.id === me) fail(400, 'ده حسابك إنت');
-      const act = oneOf(a.act, ['add', 'remove']);
+      const act = oneOf(a.act, ['add', 'remove']); if (u.username === HOST) fail(400, 'ده حساب التطبيق. منشوراته بتظهرلك من غير صداقة');
       tx(() => {
         if (act === 'remove') return db.run('DELETE FROM friends WHERE (a=? AND b=?) OR (a=? AND b=?)', me, u.id, u.id, me);
         if (areFriends(me, u.id)) return;
@@ -435,12 +436,12 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     visit(me) { db.run('INSERT OR IGNORE INTO visits(day,user) VALUES(?,?)', dayOf(now()), me); },
     stats(me) {
       if (!user(me).admin) fail(403, 'للمشرفين بس');
-      const today = dayOf(now()), start = today * DAY - 3 * 3600000, week = start - 6 * DAY, real = 'banned=0 AND id NOT IN (SELECT user FROM pending)';
+      const today = dayOf(now()), start = today * DAY - 3 * 3600000, week = start - 6 * DAY, real = `banned=0 AND username<>'${HOST}' AND id NOT IN (SELECT user FROM pending)`;
       const n = (sql, ...a) => db.get(sql, ...a).n, open = (from) => n('SELECT COUNT(DISTINCT user) n FROM visits WHERE day>=?', from);
       const both = (sql) => ({ today: n(sql, start), week: n(sql, week) }), days = new Map(db.all('SELECT day, COUNT(*) n FROM visits WHERE day>? GROUP BY day', today - 14).map((r) => [r.day, r.n]));
       return { users: n(`SELECT COUNT(*) n FROM users WHERE ${real}`), waiting: n('SELECT COUNT(*) n FROM pending'),
         open: { today: open(today), week: open(today - 6), month: open(today - 29) },
-        joined: both(`SELECT COUNT(*) n FROM users WHERE ${real} AND created>=?`), posts: both('SELECT COUNT(*) n FROM posts WHERE created>=?'),
+        joined: both(`SELECT COUNT(*) n FROM users WHERE ${real} AND created>=?`), posts: both(`SELECT COUNT(*) n FROM posts WHERE user NOT IN (SELECT id FROM users WHERE username='${HOST}') AND created>=?`),
         comments: both('SELECT COUNT(*) n FROM comments WHERE created>=?'), messages: both('SELECT COUNT(*) n FROM (SELECT created FROM messages UNION ALL SELECT created FROM room_messages) WHERE created>=?'),
         days: Array.from({ length: 14 }, (_, i) => ({ at: (today - 13 + i) * DAY, n: days.get(today - 13 + i) ?? 0 })), since: db.get('SELECT MIN(day) d FROM visits').d };
     },
@@ -511,6 +512,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       for (const s of db.all('SELECT id, media FROM stories WHERE created<?', now() - DAY)) { db.run('DELETE FROM stories WHERE id=?', s.id); drop(s.media); }
       for (const m of db.all('SELECT id FROM media WHERE used=0 AND created<?', now() - DAY)) drop(m.id);
       more.upkeep();
+      if (daily) runHost({ db, now, publish: (id, post) => actions.createPost(id, { audience: 'public', ...post }) });
       db.run('DELETE FROM sessions WHERE expires<?', now());
       db.run('DELETE FROM codes WHERE expires<?', now());
       db.run('DELETE FROM visits WHERE day<?', dayOf(now()) - 60);

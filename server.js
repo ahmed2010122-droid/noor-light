@@ -71,7 +71,7 @@ function push(user, { kind, name, ref, tag }) {
     .then((ok) => { if (ok) pushError = ''; else db.run('DELETE FROM devices WHERE token=?', token); }).catch((e) => { pushError = e.message.slice(0, 200); console.error(e.message); });
   return list.length > 0;
 }
-const core = createCore(db, { iceServers, emit, push, dropMedia: (id) => { fs.rm(path.join(UPLOADS, id), { force: true }, () => {}); keep?.dropMedia(id).catch((e) => console.error('delete:', e.message)); } });
+const core = createCore(db, { daily: process.env.APP_POSTS !== '0', iceServers, emit, push, dropMedia: (id) => { fs.rm(path.join(UPLOADS, id), { force: true }, () => {}); keep?.dropMedia(id).catch((e) => console.error('delete:', e.message)); } });
 await keep?.attach(sqlite);
 
 // One database copy a day, kept for a week, in data/backup.
