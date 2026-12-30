@@ -97,11 +97,91 @@ function limit(key, max, ms) {
 }
 const ipOf = (req) => (PROXY && (req.headers[IP_HEADER] || '').split(',').pop().trim()) || req.socket.remoteAddress;
 
+// ---- email: confirming an address and getting back a forgotten password ----
+// Sent through Brevo's web API, because free hosts block ordinary mail ports.
+const MAIL = process.env.BREVO_API_KEY && process.env.MAIL_FROM ? { key: process.env.BREVO_API_KEY.trim(), from: process.env.MAIL_FROM.trim(), url: process.env.MAIL_API || 'https://api.brevo.com/v3/smtp/email' } : null;
+async function sendMail(to, subject, lines) {
+  const res = await fetch(MAIL.url, { method: 'POST', signal: AbortSignal.timeout(15000), headers: { 'api-key': MAIL.key, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ sender: { name: 'نور لايت', email: MAIL.from }, to: [{ email: to }], subject, htmlContent: `<html><body dir="rtl" style="font:17px/1.8 sans-serif;color:#10302C">${lines.map((l) => `<p>${l}</p>`).join('')}</body></html>` }) });
+  if (!res.ok) throw new Error(`mail ${res.status}: ${(await res.text()).slice(0, 200)}`);
+}
+const digits = (v) => String(v ?? '').replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x6f0);
+function cleanEmail(v) {
+  v = String(v ?? '').trim().toLowerCase();
+  if (v && (v.length > 120 || !/^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/.test(v))) throw new AppError(400, 'الإيميل مكتوب غلط');
+  return v;
+}
+function cleanPhone(v) {
+  v = digits(v).replace(/[\s().-]/g, '').replace(/^00/, '+');
+  if (v && !/^\+?\d{8,15}$/.test(v)) throw new AppError(400, 'رقم الجوال مكتوب غلط');
+  return v;
+}
+const contactOf = (id) => db.get('SELECT email, confirmed, phone FROM contacts WHERE user=?', id) ?? { email: '', confirmed: 0, phone: '' };
+const saveContact = (id, c) => db.run('INSERT OR REPLACE INTO contacts(user,email,confirmed,phone) VALUES(?,?,?,?)', id, c.email, c.confirmed, c.phone);
+const codeHash = (user, kind, code) => sha(`${user}:${kind}:${code}`);
+function newCode(user, kind) {
+  const code = String(crypto.randomInt(1000000)).padStart(6, '0');
+  db.run('INSERT OR REPLACE INTO codes(user,kind,hash,tries,expires) VALUES(?,?,?,0,?)', user, kind, codeHash(user, kind, code), Date.now() + 900000);
+  return code;
+}
+function useCode(user, kind, code) { // right once, within 15 minutes, in at most 5 tries
+  const wrong = new AppError(400, 'الكود غلط أو وقته خلص'), row = user && db.get('SELECT * FROM codes WHERE user=? AND kind=? AND expires>?', user, kind, Date.now());
+  if (!row || row.tries >= 5) throw wrong;
+  db.run('UPDATE codes SET tries=tries+1 WHERE user=? AND kind=?', user, kind);
+  if (!crypto.timingSafeEqual(Buffer.from(row.hash), Buffer.from(codeHash(user, kind, digits(code).replace(/\D/g, ''))))) throw wrong;
+  db.run('DELETE FROM codes WHERE user=? AND kind=?', user, kind);
+}
+async function sendConfirm(user, email) {
+  limit('mail:' + user, 5, 3600000); limit('mail:' + email, 5, 3600000); limit('mail:all', 200, 86400000);
+  const code = newCode(user, 'confirm');
+  try { await sendMail(email, 'كود تأكيد الإيميل في نور لايت', ['كود تأكيد إيميلك:', `<b style="font-size:30px;letter-spacing:4px" dir="ltr">${code}</b>`, 'الكود شغال 15 دقيقة. لو مش إنت اللي طلبته، تجاهل الرسالة.']); }
+  catch (e) { console.error(e.message); throw new AppError(502, 'مقدرناش نبعت الإيميل، جرّب بعد شوية'); }
+}
+// Someone who forgot their password may type the username or the confirmed email.
+const byLogin = (v) => { v = String(v ?? '').trim().toLowerCase().slice(0, 120); return db.get('SELECT u.id, c.email FROM users u JOIN contacts c ON c.user=u.id WHERE c.confirmed=1 AND u.banned=0 AND (u.username=? OR c.email=?)', v, v); };
+const needMail = () => { if (!MAIL) throw new AppError(503, 'استرجاع كلمة السر لسه مش متفعّل. كلّم المشرف'); };
+
 const auth = {
+  account(req, res, a, me) { if (!me) throw new AppError(401, 'سجّل دخولك الأول'); return { ...contactOf(me), mail: !!MAIL }; },
+  async contact(req, res, a, me) {
+    const email = cleanEmail(a.email), phone = cleanPhone(a.phone);
+    await confirm(me, a.password); // so an open phone is not enough to take the account
+    const old = contactOf(me), changed = email !== old.email;
+    saveContact(me, { email, phone, confirmed: changed ? 0 : old.confirmed });
+    if (changed) db.run('DELETE FROM codes WHERE user=?', me);
+    if (changed && old.confirmed && MAIL) sendMail(old.email, 'إيميل حسابك في نور لايت اتغير', ['إيميل حسابك اتغير أو اتشال. لو مش إنت، غيّر كلمة السر على طول.']).catch((e) => console.error(e.message));
+    if (changed && email && MAIL) await sendConfirm(me, email);
+  },
+  async sendConfirm(req, res, a, me) { if (!me) throw new AppError(401, 'سجّل دخولك الأول'); needMail(); const c = contactOf(me); if (!c.email || c.confirmed) throw new AppError(400, 'مفيش إيميل محتاج تأكيد'); await sendConfirm(me, c.email); },
+  confirmEmail(req, res, a, me) {
+    if (!me) throw new AppError(401, 'سجّل دخولك الأول');
+    useCode(me, 'confirm', a.code); const c = contactOf(me);
+    if (db.get('SELECT 1 x FROM contacts WHERE email=? AND confirmed=1 AND user<>?', c.email, me)) throw new AppError(409, 'الإيميل ده متأكد على حساب تاني');
+    saveContact(me, { ...c, confirmed: 1 });
+  },
+  // Always answers the same way, so nobody can use it to find out who has an account.
+  forgot(req, res, a) {
+    needMail(); limit('forgot:' + ipOf(req), 10, 3600000);
+    const u = byLogin(a.login); if (!u) return;
+    try { limit('mail:' + u.id, 5, 3600000); limit('mail:all', 200, 86400000); } catch { return; }
+    const code = newCode(u.id, 'reset');
+    sendMail(u.email, 'كود استرجاع كلمة السر في نور لايت', ['كود استرجاع كلمة السر:', `<b style="font-size:30px;letter-spacing:4px" dir="ltr">${code}</b>`, 'الكود شغال 15 دقيقة، ومتديهوش لحد. لو مش إنت اللي طلبته، تجاهل الرسالة وكلمة السر هتفضل زي ما هي.']).catch((e) => console.error(e.message));
+  },
+  async reset(req, res, a) {
+    limit('reset:' + ipOf(req), 20, 3600000);
+    goodPassword(a.password); const u = byLogin(a.login);
+    useCode(u?.id, 'reset', a.code);
+    const pass = await hashPassword(a.password);
+    db.run('UPDATE users SET pass=? WHERE id=?', pass, u.id); db.run('DELETE FROM sessions WHERE user=?', u.id);
+    startSession(req, res, u.id);
+  },
   async signup(req, res, a) {
     limit('signup:' + ipOf(req), 10, 3600000);
-    const username = cleanUsername(a.username), pass = await hashPassword(goodPassword(a.password));
-    startSession(req, res, core.createUser({ name: a.name, username, pass, admin: ADMIN && username === ADMIN }));
+    const username = cleanUsername(a.username), email = cleanEmail(a.email), phone = cleanPhone(a.phone), pass = await hashPassword(goodPassword(a.password));
+    const id = core.createUser({ name: a.name, username, pass, admin: ADMIN && username === ADMIN });
+    if (email || phone) saveContact(id, { email, phone, confirmed: 0 });
+    startSession(req, res, id);
+    if (email && MAIL) sendConfirm(id, email).catch(() => {}); // can be sent again from settings
   },
   async login(req, res, a) {
     const username = String(a.username ?? '').trim().toLowerCase().slice(0, 40);
@@ -210,7 +290,7 @@ const server = http.createServer(async (req, res) => {
       if (me) limit('api:' + me, 600, 60000);
       let args; try { args = JSON.parse((await body(req, 100000)).toString() || '{}'); } catch (e) { if (e instanceof AppError) throw e; throw new AppError(400, 'طلب غير صحيح'); }
       if (!args || typeof args !== 'object') throw new AppError(400, 'طلب غير صحيح');
-      if (Object.hasOwn(auth, name)) { await auth[name](req, res, args, me); return json(200, { ok: true }); }
+      if (Object.hasOwn(auth, name)) return json(200, (await auth[name](req, res, args, me)) ?? { ok: true });
       return json(200, core.call(name, me, args));
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end();

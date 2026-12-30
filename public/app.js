@@ -170,8 +170,13 @@ const screens = {
     return { title: 'الإشعارات', html: list.length ? list.map((n) => `<button class="chatrow ${n.seen ? '' : 'new'}" data-a="${n.kind.startsWith('join') ? 'space' : n.kind.startsWith('friend') ? 'profile' : n.kind === 'missed' ? 'chat' : 'post'}" data-id="${n.ref}">${av(n, '', n.actor)}<span class="grow"><b>${esc(n.name)}</b> ${say[n.kind]}${n.spaceName ? ' ' + esc(n.spaceName) : ''}<br><span class="mute">${ago(n.created)}</span></span></button>`).join('') : '<p class="empty">مفيش إشعارات جديدة.</p>' };
   },
   async settings() {
-    const blocked = await call('blockedList');
+    const [blocked, acc] = await Promise.all([call('blockedList'), backend.demo ? null : call('account')]);
     return { title: 'الإعدادات', html: `<div class="list">${me.admin ? '<button class="btn" data-a="reports">مراجعة البلاغات</button>' : ''}
+      ${acc ? `<form class="card col" data-f="contact"><h2>بيانات الحساب</h2><p class="mute">الإيميل عشان ترجّع كلمة السر لو نسيتها. الإيميل والرقم مش بيظهروا لحد من المستخدمين.</p>
+        <label>الإيميل<input name="email" type="email" dir="ltr" maxlength="120" autocomplete="email" value="${esc(acc.email)}"></label>
+        <label>رقم الجوال (اختياري)<input name="phone" type="tel" dir="ltr" maxlength="24" autocomplete="tel" value="${esc(acc.phone)}"></label>
+        <label>كلمة السر الحالية للتأكيد<input name="password" type="password" dir="ltr" autocomplete="current-password" required></label><button class="btn dark">حفظ</button></form>
+      ${acc.email && acc.confirmed ? '<p class="mute">الإيميل متأكد ✓ وتقدر ترجّع بيه كلمة السر.</p>' : acc.email && acc.mail ? `<form class="card col" data-f="confirm"><h2>أكّد إيميلك</h2><p>بعتنا كود من 6 أرقام على <bdi>${esc(acc.email)}</bdi>. لو مش لاقيه، بص في الرسايل غير المرغوبة.</p><label>الكود<input name="code" inputmode="numeric" dir="ltr" maxlength="10" autocomplete="one-time-code" required></label><button class="btn">تأكيد</button><button type="button" class="btn soft" data-a="resend">ابعت كود جديد</button></form>` : acc.email ? '<p class="mute">الإيميل محفوظ، بس استرجاع كلمة السر لسه مش متفعّل من المشرف.</p>' : ''}` : ''}
       ${backend.demo ? '<p class="card">دي نسخة تجربة، فمفيش كلمة سر ولا تسجيل خروج.</p><button class="btn soft" data-a="reset">ابدأ التجربة من الأول</button>' : `<form class="card col" data-f="password"><h2>تغيير كلمة السر</h2><label>كلمة السر الحالية<input name="old" type="password" autocomplete="current-password" required></label><label>كلمة السر الجديدة<input name="password" type="password" minlength="8" autocomplete="new-password" required></label><button class="btn dark">حفظ</button></form>`}
       <h2>المحظورين</h2>${blocked.length ? blocked.map((u) => `<div class="card row">${av(u)}<b class="grow">${esc(u.name)}</b><button class="btn soft" data-a="unblock" data-id="${u.id}">فك الحظر</button></div>`).join('') : '<p class="mute">مفيش حد محظور.</p>'}
       ${backend.demo ? '' : '<button class="btn soft" data-a="logout">تسجيل الخروج</button><button class="btn bad" data-a="deleteAccount">حذف الحساب نهائيًا</button><p class="mute">' + LEGAL + '</p>'}</div>` };
@@ -235,16 +240,24 @@ async function refreshMe() { me = await call('me'); drawNav(); }
 
 // ---- sign in ----
 const LEGAL = '<a href="terms.html" target="_blank">شروط الاستخدام</a> و<a href="privacy.html" target="_blank">سياسة الخصوصية</a>';
-function gate(mode = 'login') {
+function gate(mode = 'login', login = '') {
   ticket++; calls.stop(); me = null; backend.stop(); const up = mode === 'signup';
+  if (mode === 'forgot' || mode === 'reset') {
+    app.innerHTML = `<main class="gate"><h1>نور لايت</h1><form class="col" data-f="${mode}" data-login="${esc(login)}"><h2>${mode === 'forgot' ? 'نسيت كلمة السر' : 'كلمة سر جديدة'}</h2>
+      ${mode === 'forgot' ? '<p class="mute">هنبعتلك كود على الإيميل المتأكد في حسابك.</p><label>اسم المستخدم أو الإيميل<input name="login" dir="ltr" maxlength="120" autocapitalize="none" spellcheck="false" autocomplete="username" required></label><button class="btn wide">ابعت الكود</button>'
+      : '<p class="mute">لو الحساب ده عليه إيميل متأكد، هيوصلك كود خلال دقايق. بص كمان في الرسايل غير المرغوبة.</p><label>الكود<input name="code" inputmode="numeric" dir="ltr" maxlength="10" autocomplete="one-time-code" required></label><label>كلمة السر الجديدة (8 حروف على الأقل)<input name="password" type="password" dir="ltr" minlength="8" autocomplete="new-password" required></label><button class="btn wide">حفظ ودخول</button>'}
+      <button type="button" class="btn soft wide" data-a="gate" data-id="login">رجوع</button></form></main>`;
+    return;
+  }
   app.innerHTML = `<main class="gate"><div>${`<div style="text-align:center">${LOGO}</div>`}<h1>نور لايت</h1><p>أصحابك وجروباتك، وكل دايرة تشوف اللي يخصها.</p></div>
     <form class="col" data-f="${mode}"><h2>${up ? 'حساب جديد' : 'تسجيل الدخول'}</h2>
     ${up ? '<label>الاسم<input name="name" maxlength="40" autocomplete="name" required></label>' : ''}
     <label>اسم المستخدم<input name="username" dir="ltr" autocapitalize="none" spellcheck="false" autocomplete="username" maxlength="20" required ${up ? 'pattern="[A-Za-z0-9_.]{3,20}" title="من 3 لـ 20 حرف إنجليزي أو رقم" placeholder="ahmed_99"' : ''}></label>
     <label>كلمة السر${up ? ' (8 حروف على الأقل)' : ''}<input name="password" type="password" dir="ltr" ${up ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'} required></label>
+    ${up ? '<label>الإيميل (اختياري، لاسترجاع كلمة السر)<input name="email" type="email" dir="ltr" maxlength="120" autocomplete="email"></label><label>رقم الجوال (اختياري)<input name="phone" type="tel" dir="ltr" maxlength="24" autocomplete="tel"></label>' : ''}
     ${document.body.hasAttribute('data-trial') ? '<p><b>نسخة تجربة:</b> الحسابات والرسايل بتتمسح كل فترة. لو حسابك اختفى، اعمل واحد جديد.</p>' : ''}
     ${up ? `<p class="mute">بإنشاء الحساب إنت موافق على ${LEGAL}.</p>` : ''}
-    <button class="btn wide">${up ? 'إنشاء الحساب' : 'دخول'}</button><button type="button" class="btn soft wide" data-a="gate" data-id="${up ? 'login' : 'signup'}">${up ? 'عندي حساب' : 'اعمل حساب جديد'}</button></form></main>`;
+    <button class="btn wide">${up ? 'إنشاء الحساب' : 'دخول'}</button><button type="button" class="btn soft wide" data-a="gate" data-id="${up ? 'login' : 'signup'}">${up ? 'عندي حساب' : 'اعمل حساب جديد'}</button>${up ? '' : '<button type="button" class="item" data-a="gate" data-id="forgot" style="min-height:44px;text-decoration:underline">نسيت كلمة السر؟</button>'}</form></main>`;
 }
 async function enter() {
   try { me = await call('me'); } catch (e) { if (e.status === 401) return gate(); app.innerHTML = `<div class="empty"><p>${esc(e.message)}</p><br><button class="btn" data-a="restart">جرّب تاني</button></div>`; return; }
@@ -347,6 +360,7 @@ const H = {
   ring: (el, id) => calls.start(peers.get(id), !!el.dataset.video),
   sound() { sound = !sound; document.querySelectorAll('.reel video').forEach((v) => { v.muted = !sound; }); toast(sound ? 'الصوت شغال' : 'الصوت مقفول'); },
   async resolve(el, id) { const remove = !!el.dataset.remove; if (remove && !await ask('متأكد؟', 'أيوه')) return; await call('resolve', { id, remove }); await reload(); },
+  async resend() { await backend.auth('sendConfirm'); toast('الكود اتبعت'); },
   async logout() { await backend.auth('logout'); gate(); },
   async deleteAccount() { const pw = await ask('كل منشوراتك ورسايلك وجروباتك هتتمسح ومش هترجع.', 'احذف حسابي', { label: 'كلمة السر للتأكيد', type: 'password' }); if (pw) { await backend.auth('deleteAccount', { password: pw }); gate(); toast('الحساب اتحذف'); } },
   async reset() { if (await ask('ترجّع التجربة لأولها؟ اللي كتبته هيتمسح.', 'ابدأ من الأول')) { await backend.reset(); await enter(); } },
@@ -363,6 +377,10 @@ async function drawComments(art) {
 const F = {
   async login(f, v) { await backend.auth('login', v); await enter(); },
   async signup(f, v) { await backend.auth('signup', v); await enter(); },
+  async contact(f, v) { await backend.auth('contact', v); toast('البيانات اتحفظت'); await reload(); },
+  async confirm(f, v) { await backend.auth('confirmEmail', v); toast('الإيميل اتأكد'); await reload(); },
+  async forgot(f, v) { await backend.auth('forgot', v); gate('reset', v.login); },
+  async reset(f, v) { await backend.auth('reset', { ...v, login: f.dataset.login }); await enter(); toast('كلمة السر اتغيرت'); },
   async password(f, v) { await backend.auth('password', v); f.reset(); toast('كلمة السر اتغيرت'); },
   async post(f, v) { if (!v.text.trim() && !picks.get(f)) return f.elements.text.focus(); await call('createPost', { text: v.text, audience: v.audience, space: f.dataset.space ? Number(f.dataset.space) : null, media: await uploadPick(f) }); memo.circle = 'all'; toast('اتنشر'); await reload(); },
   async reel(f, v) { await call('createPost', { ...v, kind: 'reel', media: await uploadPick(f) }); f.closest('dialog').close(); toast('اللمحة اتنشرت'); await draw(); },

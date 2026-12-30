@@ -5,6 +5,9 @@
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, name TEXT NOT NULL, pass TEXT NOT NULL DEFAULT '', bio TEXT NOT NULL DEFAULT '', avatar TEXT, admin INTEGER NOT NULL DEFAULT 0, banned INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS contacts(user INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, email TEXT NOT NULL DEFAULT '', confirmed INTEGER NOT NULL DEFAULT 0, phone TEXT NOT NULL DEFAULT '');
+CREATE UNIQUE INDEX IF NOT EXISTS contacts_email ON contacts(email) WHERE confirmed=1;
+CREATE TABLE IF NOT EXISTS codes(user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, hash TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL, PRIMARY KEY(user,kind));
 CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY, user INTEGER NOT NULL, mime TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS friends(a INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, b INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL, circle TEXT NOT NULL DEFAULT '', PRIMARY KEY(a,b));
 CREATE INDEX IF NOT EXISTS friends_b ON friends(b,status);
@@ -401,6 +404,7 @@ export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Da
       for (const s of db.all('SELECT id, media FROM stories WHERE created<?', now() - DAY)) { db.run('DELETE FROM stories WHERE id=?', s.id); drop(s.media); }
       for (const m of db.all('SELECT id FROM media WHERE used=0 AND created<?', now() - DAY)) drop(m.id);
       db.run('DELETE FROM sessions WHERE expires<?', now());
+      db.run('DELETE FROM codes WHERE expires<?', now());
     },
   };
 }

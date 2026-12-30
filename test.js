@@ -3,17 +3,19 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
 const PORT = 3977, base = `http://127.0.0.1:${PORT}/`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'noor-'));
-let server;
+let server; const mails = []; let mailer;
 before(async () => {
-  server = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_USERNAME: 'boss', TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', OWNER_NAME: '<b>x', CONTACT_EMAIL: 'a@b.c' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  mailer = http.createServer(async (q, s) => { let t = ''; for await (const c of q) t += c; mails.push({ key: q.headers['api-key'], ...JSON.parse(t) }); s.writeHead(201).end('{}'); }).listen(3978);
+  server = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_USERNAME: 'boss', TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', OWNER_NAME: '<b>x', CONTACT_EMAIL: 'a@b.c', BREVO_API_KEY: 'k', MAIL_FROM: 'from@x.com', MAIL_API: 'http://127.0.0.1:3978/' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 50; i++) { try { await fetch(base + 'health'); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   throw new Error('server did not start');
 });
-after(() => { server.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+after(() => { mailer.close(); server.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 class Person {
   async raw(name, body, headers = {}) {
@@ -158,6 +160,36 @@ test('password reset and account deletion', async () => {
   await a.no(401, 'me'); await a.do('login', { username: 'aaa', password });
   await a.no(403, 'deleteAccount', { password: 'nope' }); await a.do('deleteAccount', { password });
   await a.no(401, 'me'); await b.no(404, 'profile', { id: a.id }); assert.deepEqual(await b.do('chats'), []);
+});
+
+const mailTo = async (to, n) => { for (let i = 0; i < 40; i++) { const m = mails.filter((x) => x.to[0].email === to); if (m.length >= n) return /\d{6}/.exec(m[n - 1].htmlContent)?.[0]; await new Promise((r) => setTimeout(r, 50)); } throw new Error('no mail'); };
+const wrongOf = (code) => String((Number(code) + 1) % 1000000).padStart(6, '0');
+test('email, phone and forgotten password', async () => {
+  const d = new Person(), x = new Person(), ip = { 'cf-connecting-ip': '203.0.113.50' };
+  d.raw = ((raw) => (n, b2, h) => raw.call(d, n, b2, { ...ip, ...h }))(Person.prototype.raw); x.raw = ((raw) => (n, b2, h) => raw.call(x, n, b2, { ...ip, ...h }))(Person.prototype.raw);
+  await d.no(400, 'signup', { username: 'ddd', name: 'd', password: 'password-1', email: 'bad' });
+  await d.no(400, 'signup', { username: 'ddd', name: 'd', password: 'password-1', phone: '12' });
+  await d.do('signup', { username: 'ddd', name: 'd', password: 'password-1', email: ' D@Mail.com ', phone: '٠٥٠ ١٢٣ ٤٥٦٧' });
+  const id = (await d.do('me')).id; let acc = await d.do('account');
+  assert.deepEqual([acc.email, acc.confirmed, acc.phone], ['d@mail.com', 0, '0501234567']);
+  for (const seen of [await b.do('profile', { id }), await b.do('people', { q: 'ddd' }), await d.do('me')]) assert.ok(!/mail\.com|0501234567/.test(JSON.stringify(seen)));
+  // An address nobody confirmed cannot reset anything, and the answer gives nothing away.
+  const c1 = await mailTo('d@mail.com', 1), sent = mails.length;
+  assert.deepEqual(await x.do('forgot', { login: 'ddd' }), await x.do('forgot', { login: 'no-such-user' })); assert.equal(mails.length, sent);
+  await d.no(400, 'confirmEmail', { code: wrongOf(c1) }); await d.do('confirmEmail', { code: c1 }); assert.equal((await d.do('account')).confirmed, 1);
+  await b.do('contact', { email: 'd@mail.com', phone: '', password: 'password-1' }); await b.no(409, 'confirmEmail', { code: await mailTo('d@mail.com', 2) });
+  await b.do('contact', { email: '', phone: '', password: 'password-1' }); await b.no(403, 'contact', { email: 'z@z.com', password: 'nope' });
+  await x.do('forgot', { login: 'D@mail.com' }); const c2 = await mailTo('d@mail.com', 3);
+  await x.no(400, 'reset', { login: 'ddd', code: wrongOf(c2), password: 'password-9' }); await x.no(400, 'reset', { login: 'bbb', code: c2, password: 'password-9' }); await x.no(400, 'reset', { login: 'ddd', code: c2, password: 'short' });
+  await x.do('reset', { login: 'ddd', code: c2.slice(0, 3) + ' ' + c2.slice(3), password: 'password-9' }); assert.equal((await x.do('me')).id, id);
+  await d.no(401, 'me'); await d.no(400, 'reset', { login: 'ddd', code: c2, password: 'password-8' }); await d.do('login', { username: 'ddd', password: 'password-9' });
+  // Five wrong tries end a code.
+  await x.do('forgot', { login: 'ddd' }); const c3 = await mailTo('d@mail.com', 4);
+  for (let i = 0; i < 5; i++) await x.no(400, 'reset', { login: 'ddd', code: wrongOf(c3), password: 'password-7' });
+  await x.no(400, 'reset', { login: 'ddd', code: c3, password: 'password-7' });
+  // Changing the address needs confirming again, and tells the old one.
+  await d.do('contact', { email: 'new@mail.com', phone: '', password: 'password-9' }); assert.equal((await d.do('account')).confirmed, 0);
+  await mailTo('d@mail.com', 5); assert.ok(mails.every((m) => m.key === 'k' && m.sender.email === 'from@x.com'));
 });
 
 test('login is limited', async () => {
