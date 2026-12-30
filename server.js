@@ -362,7 +362,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x').pathname;
   const json = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
   try {
-    if (url === '/health') return json(200, { ok: true });
+    if (url === '/health') return json(200, { ok: true, notices: !!sendPush, videos: !!videoKey() });
     if (url === '/handover' && req.method === 'POST' && keep) return json(await keep.handover(req.headers['x-handover']) ? 200 : 403, {});
     if (url.startsWith('/api/')) {
       const name = url.slice(5), me = whoIs(req);
