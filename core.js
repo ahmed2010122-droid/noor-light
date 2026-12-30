@@ -7,6 +7,9 @@ CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, username TEXT NOT NULL 
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS contacts(user INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, email TEXT NOT NULL DEFAULT '', confirmed INTEGER NOT NULL DEFAULT 0, phone TEXT NOT NULL DEFAULT '');
 CREATE UNIQUE INDEX IF NOT EXISTS contacts_email ON contacts(email) WHERE confirmed=1;
+CREATE TABLE IF NOT EXISTS devices(token TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(token) ON DELETE CASCADE, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS devices_user ON devices(user);
+CREATE INDEX IF NOT EXISTS devices_session ON devices(session);
 CREATE TABLE IF NOT EXISTS pending(user INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS codes(user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, hash TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL, PRIMARY KEY(user,kind));
 CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY, user INTEGER NOT NULL, mime TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
@@ -68,9 +71,10 @@ export function cleanUsername(v) {
 /**
  * @param db        the database object
  * @param emit      (userId, message) => number of open screens it reached
+ * @param push      (userId, { kind, name, ref, tag }) => true when the person has a phone that can be notified
  * @param dropMedia (id) => void, deletes an uploaded file
  */
-export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Date.now, iceServers = [] } = {}) {
+export function createCore(db, { emit = () => {}, push = () => false, dropMedia = () => {}, now = Date.now, iceServers = [] } = {}) {
   const tx = (fn) => { db.run('BEGIN'); try { const r = fn(); db.run('COMMIT'); return r; } catch (e) { db.run('ROLLBACK'); throw e; } };
   const U = 'u.id, u.name, u.username, u.avatar';
   const user = (id) => db.get(`SELECT ${U}, u.bio, u.admin FROM users u WHERE u.id=? AND u.banned=0`, id);
@@ -83,6 +87,7 @@ export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Da
     db.run('DELETE FROM notes WHERE user=? AND actor=? AND kind=? AND ref=?', to, actor, kind, ref);
     db.run('INSERT INTO notes(user,actor,kind,ref,created) VALUES(?,?,?,?,?)', to, actor, kind, ref, now());
     emit(to, 'note');
+    push(to, { kind, name: user(actor)?.name ?? '', ref, tag: `${kind}:${ref}` });
   };
 
   // Claims a fresh upload for one post, story or avatar. A file can be used once only.
@@ -348,7 +353,7 @@ export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Da
         if (type === 'voice') db.run("UPDATE media SET mime=replace(mime,'video/','audio/') WHERE id=?", media);
         db.run('INSERT INTO messages(a,b,text,media,type,secs,created) VALUES(?,?,?,?,?,?,?)', me, u.id, body, media, type, secs, now());
       });
-      emit(u.id, 'message');
+      emit(u.id, 'message'); push(u.id, { kind: 'message', name: user(me).name, ref: me, tag: 'chat:' + me });
     },
 
     // ---- calls (friends only): passes set-up messages between the two phones ----
@@ -362,8 +367,13 @@ export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Da
       if (t === 'ice') m.candidate = text(a.candidate, 2000, 'العنوان');
       const reached = emit(u.id, JSON.stringify(m));
       if (t === 'answer') emit(me, JSON.stringify({ ...m, t: 'taken', sdp: undefined }));
-      if (t === 'missed' || (t === 'offer' && !reached)) note(u.id, me, 'missed', me);
-      if (t === 'offer' && !reached) fail(409, 'صاحبك مش فاتح التطبيق دلوقتي. هيوصله إشعار إنك اتصلت');
+      // A phone with the app closed rings through a notification, and gets the waiting call when it opens.
+      const rung = t === 'offer' && push(u.id, { kind: m.video ? 'video' : 'call', name, ref: me, tag: 'call:' + me });
+      if (['end', 'missed', 'busy', 'reject', 'answer'].includes(t)) {
+        push(t === 'end' || t === 'missed' ? u.id : me, { kind: 'hangup', name: '', ref: 0, tag: 'call:' + (t === 'end' || t === 'missed' ? me : u.id) });
+      }
+      if (t === 'missed' || (t === 'offer' && !reached && !rung)) note(u.id, me, 'missed', me);
+      if (t === 'offer' && !reached && !rung) fail(409, 'صاحبك مش فاتح التطبيق دلوقتي. هيوصله إشعار إنك اتصلت');
     },
 
     // ---- notifications ----

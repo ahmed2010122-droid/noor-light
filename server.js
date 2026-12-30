@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { openKeep } from './keep.js';
+import { openPush } from './push.js';
 import { SCHEMA, AppError, createCore, cleanUsername, migrate } from './core.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -43,14 +44,34 @@ migrate(db);
 
 // ---- live updates (server-sent events) ----
 const live = new Map();
-const emit = (user, message) => { const set = live.get(user) ?? new Set(); for (const res of set) res.write(`data: ${message}\n\n`); return set.size; };
+// A call being set up is kept for a moment, so a phone that opens because of its notification still receives it.
+const ringing = new Map(); // user -> { id, lines, until }
+function holdCall(user, message) {
+  if (message[0] !== '{') return;
+  const m = JSON.parse(message), h = ringing.get(user);
+  if (m.t === 'offer') { if (!h || h.until < Date.now() || h.from === m.from.id) ringing.set(user, { id: m.id, from: m.from.id, lines: [message], until: Date.now() + 45000 }); }
+  else if (h?.id === m.id) { if (m.t === 'ice') { if (h.lines.length < 60) h.lines.push(message); } else ringing.delete(user); }
+}
+const callAnswered = (user, id) => { if (ringing.get(user)?.id === id) ringing.delete(user); };
+const heldCall = (user) => { const h = ringing.get(user); if (h && h.until < Date.now()) { ringing.delete(user); return []; } return h?.lines ?? []; };
+const emit = (user, message) => { holdCall(user, message); const set = live.get(user) ?? new Set(); for (const res of set) res.write(`data: ${message}\n\n`); return set.size; };
 setInterval(() => { for (const set of live.values()) for (const res of set) res.write(':\n\n'); }, 25000).unref();
 
 // STUN helps two phones find each other. Some mobile networks also need a TURN relay (paid, or your own).
 const iceServers = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
 if (process.env.TURN_URL) iceServers.push({ urls: process.env.TURN_URL.split(','), username: process.env.TURN_USERNAME, credential: process.env.TURN_PASSWORD });
 
-const core = createCore(db, { iceServers, emit, dropMedia: (id) => { fs.rm(path.join(UPLOADS, id), { force: true }, () => {}); keep?.dropMedia(id).catch((e) => console.error('delete:', e.message)); } });
+// ---- notifications on the phone ----
+let sendPush = null;
+if (process.env.FIREBASE_KEY) try { sendPush = openPush({ key: process.env.FIREBASE_KEY, api: process.env.FIREBASE_API }); } catch (e) { console.error('FIREBASE_KEY is not usable:', e.message); }
+function push(user, { kind, name, ref, tag }) {
+  if (!sendPush) return false;
+  const list = db.all('SELECT d.token FROM devices d JOIN sessions s ON s.token=d.session WHERE d.user=? AND s.expires>?', user, Date.now());
+  for (const { token } of list) sendPush(token, { kind, name, ref: String(ref), tag }, ['call', 'video', 'hangup'].includes(kind) ? 45 : 86400)
+    .then((ok) => { if (!ok) db.run('DELETE FROM devices WHERE token=?', token); }).catch((e) => console.error(e.message));
+  return list.length > 0;
+}
+const core = createCore(db, { iceServers, emit, push, dropMedia: (id) => { fs.rm(path.join(UPLOADS, id), { force: true }, () => {}); keep?.dropMedia(id).catch((e) => console.error('delete:', e.message)); } });
 await keep?.attach(sqlite);
 
 // One database copy a day, kept for a week, in data/backup.
@@ -218,6 +239,12 @@ const auth = {
     if (u.banned) throw new AppError(403, 'الحساب ده موقوف');
     startSession(req, res, u.id);
   },
+  // The app on the phone gives its notification address. It leaves with the session.
+  device(req, res, a, me) {
+    if (!me) throw new AppError(401, 'سجّل دخولك الأول');
+    const token = String(a.token ?? ''); if (!/^[\w:.-]{20,400}$/.test(token)) throw new AppError(400, 'طلب غير صحيح');
+    db.run('INSERT OR REPLACE INTO devices(token,session,user) VALUES(?,?,?)', token, sha(cookieOf(req)), me);
+  },
   logout(req, res) { const t = cookieOf(req); if (t) db.run('DELETE FROM sessions WHERE token=?', sha(t)); setCookie(req, res, '', 0); },
   async password(req, res, a, me) {
     await confirm(me, a.old);
@@ -310,6 +337,7 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }); res.write(`data: version:${VERSION}\n\n`);
         if (!live.has(me)) live.set(me, new Set());
         live.get(me).add(res);
+        for (const line of heldCall(me)) res.write(`data: ${line}\n\n`);
         return void req.on('close', () => { const s = live.get(me); s?.delete(res); if (!s?.size) live.delete(me); });
       }
       if (req.method !== 'POST') return json(405, { error: 'طلب غير صحيح' });
@@ -322,7 +350,9 @@ const server = http.createServer(async (req, res) => {
       if (!args || typeof args !== 'object') throw new AppError(400, 'طلب غير صحيح');
       if (Object.hasOwn(auth, name)) return json(200, (await auth[name](req, res, args, me)) ?? { ok: true });
       if (name !== 'me') needConfirmed(me);
-      const out = core.call(name, me, args);
+      let out;
+      try { out = core.call(name, me, args); } catch (e) { if (name === 'signal' && args.t === 'offer') callAnswered(args.user, args.id); throw e; } // nobody was reached, so nothing waits
+      if (name === 'signal' && ['answer', 'busy', 'reject'].includes(args.t)) callAnswered(me, args.id);
       if (name === 'me' && MAIL) out.mail = isPending(me) ? 'must' : contactOf(me).confirmed ? '' : 'add';
       return json(200, out);
     }

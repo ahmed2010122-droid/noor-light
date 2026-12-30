@@ -4,18 +4,26 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 
 const PORT = 3977, base = `http://127.0.0.1:${PORT}/`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'noor-'));
-let server; const mails = []; let mailer;
+let server; const mails = []; let mailer, google; const pushes = [];
+const keys = crypto.generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 before(async () => {
   mailer = http.createServer(async (q, s) => { let t = ''; for await (const c of q) t += c; mails.push({ key: q.headers['api-key'], ...JSON.parse(t) }); s.writeHead(201).end('{}'); }).listen(3978);
-  server = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_USERNAME: 'boss', TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', OWNER_NAME: '<b>x', CONTACT_EMAIL: 'a@b.c', REQUIRE_EMAIL: '0', BREVO_API_KEY: 'k', MAIL_FROM: 'from@x.com', MAIL_API: 'http://127.0.0.1:3978/' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  google = http.createServer(async (q, s) => { // stands in for Google
+    let b = ''; for await (const c of q) b += c;
+    if (q.url === '/token') { const [h, p, g] = new URLSearchParams(b).get('assertion').split('.'); return s.writeHead(crypto.verify('sha256', Buffer.from(h + '.' + p), keys.publicKey, Buffer.from(g, 'base64url')) ? 200 : 400).end('{"access_token":"good"}'); }
+    const m = JSON.parse(b).message; pushes.push({ url: q.url, auth: q.headers.authorization, ...m });
+    s.writeHead(m.token.startsWith('gone') ? 404 : 200).end('{}');
+  }).listen(3976);
+  server = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_USERNAME: 'boss', TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', OWNER_NAME: '<b>x', CONTACT_EMAIL: 'a@b.c', FIREBASE_KEY: Buffer.from(JSON.stringify({ project_id: 'noor-light', client_email: 'x@y.z', private_key: keys.privateKey })).toString('base64'), FIREBASE_API: 'http://127.0.0.1:3976', REQUIRE_EMAIL: '0', BREVO_API_KEY: 'k', MAIL_FROM: 'from@x.com', MAIL_API: 'http://127.0.0.1:3978/' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 50; i++) { try { await fetch(base + 'health'); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   throw new Error('server did not start');
 });
-after(() => { mailer.close(); server.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+after(() => { mailer.close(); google.close(); server.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 class Person {
   async raw(name, body, headers = {}) {
@@ -268,6 +276,25 @@ test('photos and voice in chat, reactions and replies', async () => {
   await q.do('deleteComment', { id: c1.id }); assert.equal((await p.do('comments', { post: post.id })).length, 0);
   // Files leave with the account of either person
   await q.do('deleteAccount', { password: 'password-1' }); assert.equal((await get(p, pic)).status, 404);
+});
+
+test('notifications on the phone', async () => {
+  const p = await join('nn1'), q = await join('nn2'); const wait = async (n) => { for (let i = 0; i < 60 && pushes.length < n; i++) await new Promise((r) => setTimeout(r, 25)); return pushes.splice(0); };
+  const T = 'token-of-the-phone-of-q-1234567890'; await new Person().no(401, 'device', { token: T }); await q.no(400, 'device', { token: 'x' }); await q.do('device', { token: T });
+  await p.do('befriend', { user: q.id, act: 'add' }); let got = await wait(1);
+  assert.deepEqual([got.length, got[0].token, got[0].data.kind, got[0].data.name, got[0].data.ref, got[0].auth, got[0].url], [1, T, 'friendAsk', 'nn1', String(p.id), 'Bearer good', '/v1/projects/noor-light/messages:send']);
+  await q.do('befriend', { user: p.id, act: 'add' }); await p.do('send', { user: q.id, text: 'a private secret' }); got = await wait(1);
+  assert.equal(got[0].data.kind, 'message'); assert.ok(!JSON.stringify(got).includes('secret'));
+  // A call to a closed app rings the phone, waits for it, and stops when the caller gives up.
+  await p.do('signal', { user: q.id, id: 'call-1', t: 'offer', sdp: 'v=0 offer' }); await p.do('signal', { user: q.id, id: 'call-1', t: 'ice', candidate: 'cand-1' }); got = await wait(1); assert.equal(got[0].data.kind, 'call');
+  const listen = async (who, ms = 250) => { const stop = new AbortController(), r = await fetch(base + 'api/events', { headers: { cookie: who.cookie }, signal: stop.signal }); let s = ''; setTimeout(() => stop.abort(), ms); try { for await (const c of r.body) s += Buffer.from(c); } catch {} return s; };
+  let s = await listen(q); assert.ok(s.includes('v=0 offer') && s.indexOf('offer') < s.indexOf('cand-1'));
+  await p.do('signal', { user: q.id, id: 'call-1', t: 'missed' }); got = await wait(2); assert.deepEqual(got.map((x) => x.data.kind).sort(), ['hangup', 'missed']); assert.ok(!(await listen(q)).includes('offer'));
+  await p.do('signal', { user: q.id, id: 'call-2', t: 'offer', sdp: 'v=0' }); await wait(1); await q.do('signal', { user: p.id, id: 'call-2', t: 'answer', sdp: 'v=0' }); assert.ok(!(await listen(q)).includes('offer')); await wait(1);
+  await q.no(409, 'signal', { user: p.id, id: 'call-3', t: 'offer', sdp: 'v=0' }); // p has no phone registered and no open screen
+  // Signing out, or a phone without the app, ends it.
+  await p.do('device', { token: 'gone-phone-1234567890-abcdef' }); await q.do('send', { user: p.id, text: 'x' }); await wait(1); await new Promise((r) => setTimeout(r, 100)); await q.do('send', { user: p.id, text: 'y' }); await new Promise((r) => setTimeout(r, 150)); assert.equal(pushes.splice(0).length, 0);
+  await q.do('logout'); await p.do('send', { user: q.id, text: 'z' }); await new Promise((r) => setTimeout(r, 150)); assert.equal(pushes.length, 0);
 });
 
 test('a database from an older version gains the new columns', async () => {

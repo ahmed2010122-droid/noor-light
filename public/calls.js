@@ -10,7 +10,7 @@ export function createCalls({ call, media, esc, icon, toast }) {
   let audio, beat;
   function ring(pattern) {
     stopRing();
-    const beep = () => { try {
+    const beep = () => { if (document.hidden && window.NoorPhone) return; try { // the phone's own notification rings then
       audio ??= new AudioContext(); audio.resume();
       for (const at of pattern) { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at; o.frequency.value = 520; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.18, t + 0.03); g.gain.linearRampToValueAtTime(0, t + 0.38); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.4); }
     } catch { /* the phone may block sound until the page is touched */ } if (pattern.length > 1) navigator.vibrate?.([400, 200, 400]); };
@@ -119,11 +119,13 @@ export function createCalls({ call, media, esc, icon, toast }) {
     },
     async receive(m) {
       if (m.t === 'offer') {
+        if (c?.id === m.id) return; // the same call again, after a reconnect
         if (c) return void call('signal', { user: m.from.id, id: m.id, t: 'busy' }).catch(() => {});
         open(m.from, !!m.video, m.id, true); c.offer = m.sdp; return ring([0, 0.5]);
       }
       if (!c || c.id !== m.id) return;
       const mine = c;
+      if (m.t === 'ice' && c.seen?.has(m.candidate)) return; (c.seen ??= new Set()).add(m.candidate);
       if (m.t === 'taken') { if (!c.pc) finish(null, null); return; } // answered on another device of mine
       if (m.from.id !== c.peer.id) return;
       if (m.t === 'answer' && c.pc && !c.incoming) { stopRing(); clearTimeout(c.timer); status('بيوصل…'); try { await c.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }); await flush(); } catch (e) { if (c === mine) finish(explain(e)); } }

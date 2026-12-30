@@ -302,6 +302,11 @@ window.noorBack = () => {
   if (d) d.close(); else if (stack.length > 1) back(); else if (me && stack[0].name !== 'home') H.nav(null, 'home'); else return false;
   return true;
 };
+// The Android app opens the page a notification is about, and hands over the phone's notification address.
+const goes = { chat: 'chat', post: 'post', profile: 'profile', space: 'space' };
+window.noorGo = (name, id) => { if (!me || calls.active()) return; document.querySelectorAll('dialog[open]').forEach((d) => d.close()); if (goes[name] && Number.isSafeInteger(id) && id > 0) go(goes[name], { id }).catch(() => {}); };
+window.noorToken = (token) => { if (me) backend.auth('device', { token }).catch(() => {}); };
+const phoneReady = () => { try { window.NoorPhone?.ready(); } catch { /* an older app */ } };
 async function refreshMe() { me = await call('me'); drawNav(); }
 
 // ---- sign in ----
@@ -346,6 +351,7 @@ async function enter() {
   stack = [{ name: 'home' }]; memo.feed.clear(); await draw();
   let timer; // several events close together cause one refresh
   backend.listen((type) => { if (type.startsWith('version:')) { if (version && version !== type) { stale = true; renew(); } version = type; return; } if (type.startsWith('{')) { hush(); return void calls.receive(JSON.parse(type)); } clearTimeout(timer); timer = setTimeout(() => { if (!me) return; refreshMe().catch(() => {}); const at = stack.at(-1).name; if ((type !== 'note' && at === 'chat') || (at === 'chats' && type === 'message')) draw({ keep: true }); }, 150); });
+  phoneReady();
 }
 
 // ---- reels ----
@@ -490,7 +496,7 @@ const F = {
   async confirm(f, v) { await backend.auth('confirmEmail', v); memo.mail = ''; toast('الإيميل اتأكد'); if (me.mail === 'must') await enter(); else { me.mail = ''; await reload(); } },
   async forgot(f, v) { await backend.auth('forgot', v); gate('reset', v.login); },
   async reset(f, v) { await backend.auth('reset', { ...v, login: f.dataset.login }); await enter(); toast('كلمة السر اتغيرت'); },
-  async password(f, v) { await backend.auth('password', v); f.reset(); toast('كلمة السر اتغيرت'); },
+  async password(f, v) { await backend.auth('password', v); phoneReady(); f.reset(); toast('كلمة السر اتغيرت'); },
   async post(f, v) { if (!v.text.trim() && !picks.get(f)) return f.elements.text.focus(); await call('createPost', { text: v.text, audience: v.audience, space: f.dataset.space ? Number(f.dataset.space) : null, media: await uploadPick(f) }); memo.circle = 'all'; toast('اتنشر'); await reload(); },
   async reel(f, v) { await call('createPost', { ...v, kind: 'reel', media: await uploadPick(f) }); f.closest('dialog').close(); toast('اللمحة اتنشرت'); await draw(); },
   async story(f, v) { await call('createStory', { text: v.text, media: await uploadPick(f), bg: Number($('.swatch[aria-pressed=true]', f).dataset.id) }); f.closest('dialog').close(); toast('الستوري اتنشر'); await reload(); },

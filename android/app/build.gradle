@@ -1,0 +1,8 @@
+plugins { id 'com.android.application' }
+android {
+  namespace 'noor.light.app'
+  compileSdk 35
+  defaultConfig { applicationId 'noor.light.app'; minSdk 26; targetSdk 34; versionCode 3; versionName '1.2'; resourceConfigurations += ['ar', 'en'] }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation 'com.google.firebase:firebase-messaging:24.1.0' }

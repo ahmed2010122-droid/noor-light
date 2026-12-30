@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources><color name="deep">#0B3B36</color>
+<style name="App" parent="@android:style/Theme.Material.Light.NoActionBar"><item name="android:windowBackground">@color/deep</item><item name="android:statusBarColor">@color/deep</item><item name="android:navigationBarColor">@color/deep</item></style>
+<!-- From google-services.json. These identify the app to Firebase and are readable in any installed copy; they are not secret. -->
+<string name="google_app_id" translatable="false">1:67905596320:android:155f86c585bd1756cc52c5</string>
+<string name="gcm_defaultSenderId" translatable="false">67905596320</string>
+<string name="google_api_key" translatable="false">AIzaSyCzLll6BoaoGsCxrC_jwf5t0XhBg22tQOY</string>
+<string name="project_id" translatable="false">noor-light</string>
+</resources>
