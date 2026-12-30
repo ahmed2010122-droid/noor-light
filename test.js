@@ -278,6 +278,13 @@ test('photos and voice in chat, reactions and replies', async () => {
   await q.do('deleteAccount', { password: 'password-1' }); assert.equal((await get(p, pic)).status, 404);
 });
 
+test('numbers for the admin', async () => {
+  const p = await join('ss1'); await p.no(403, 'stats'); const s0 = await boss.do('stats');
+  await p.do('visit'); await p.do('visit'); await p.do('createPost', { text: 'x', audience: 'friends' }); const s = await boss.do('stats');
+  assert.deepEqual([s.open.today - s0.open.today, s.open.month - s0.open.month, s.posts.today - s0.posts.today, s.days.length, s.days[13].n], [1, 1, 1, 14, s.open.today]);
+  assert.ok(s.users > 5 && s.joined.today === s.users); assert.ok(!JSON.stringify(s).includes('ss1'));
+});
+
 test('notifications on the phone', async () => {
   const p = await join('nn1'), q = await join('nn2'); const wait = async (n) => { for (let i = 0; i < 60 && pushes.length < n; i++) await new Promise((r) => setTimeout(r, 25)); return pushes.splice(0); };
   const T = 'token-of-the-phone-of-q-1234567890'; await new Person().no(401, 'device', { token: T }); await q.no(400, 'device', { token: 'x' }); await q.do('device', { token: T });

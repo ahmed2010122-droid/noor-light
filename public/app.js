@@ -180,7 +180,7 @@ const screens = {
   },
   async settings() {
     const [blocked, acc] = await Promise.all([call('blockedList'), backend.demo ? null : call('account')]);
-    return { title: 'الإعدادات', html: `<div class="list">${me.admin ? '<button class="btn" data-a="reports">مراجعة البلاغات</button>' : ''}
+    return { title: 'الإعدادات', html: `<div class="list">${me.admin ? '<button class="btn" data-a="stats">أرقام التطبيق</button><button class="btn soft" data-a="reports">مراجعة البلاغات</button>' : ''}
       <h2>شكل التطبيق</h2><div class="tabs" role="group" aria-label="شكل التطبيق">${[['light', 'فاتح'], ['dark', 'ليلي']].map(([k, l]) => `<button data-a="theme" data-id="${k}" aria-pressed="${(document.documentElement.dataset.theme || 'light') === k}">${l}</button>`).join('')}</div>
       ${acc ? `<form class="card col" data-f="contact"><h2>بيانات الحساب</h2><p class="mute">الإيميل عشان ترجّع كلمة السر لو نسيتها، ورقم الجوال عشان تدخل بيه. الإيميل والرقم مش بيظهروا لحد من المستخدمين.</p>
         <label>الإيميل<input name="email" type="email" dir="ltr" maxlength="120" autocomplete="email" value="${esc(acc.email)}"></label>
@@ -190,6 +190,18 @@ const screens = {
       ${backend.demo ? '<p class="card">دي نسخة تجربة، فمفيش كلمة سر ولا تسجيل خروج.</p><button class="btn soft" data-a="reset">ابدأ التجربة من الأول</button>' : `<form class="card col" data-f="password"><h2>تغيير كلمة السر</h2><label>كلمة السر الحالية<input name="old" type="password" autocomplete="current-password" required></label><label>كلمة السر الجديدة<input name="password" type="password" minlength="8" autocomplete="new-password" required></label><button class="btn dark">حفظ</button></form>`}
       <h2>المحظورين</h2>${blocked.length ? blocked.map((u) => `<div class="card row">${av(u)}<b class="grow">${esc(u.name)}</b><button class="btn soft" data-a="unblock" data-id="${u.id}">فك الحظر</button></div>`).join('') : '<p class="mute">مفيش حد محظور.</p>'}
       ${backend.demo ? '' : '<button class="btn soft" data-a="logout">تسجيل الخروج</button><button class="btn bad" data-a="deleteAccount">حذف الحساب نهائيًا</button><p class="mute">' + LEGAL + '</p>'}</div>` };
+  },
+  async stats() {
+    const s = await call('stats'), top = Math.max(1, ...s.days.map((d) => d.n)), mb = (b) => num(Math.round(b / 1048576));
+    const day = (t, o) => new Date(t).toLocaleDateString('ar-EG', { timeZone: 'UTC', ...o });
+    const row = (label, x) => `<tr><th scope="row">${label}</th><td>${num(x.today)}</td><td>${num(x.week)}</td></tr>`;
+    return { title: 'أرقام التطبيق', html: `<div class="list">
+      <div class="nums"><div class="card"><b>${num(s.open.today)}</b><span>فتحوه النهارده</span></div><div class="card"><b>${num(s.open.week)}</b><span>في 7 أيام</span></div><div class="card"><b>${num(s.open.month)}</b><span>في 30 يوم</span></div></div>
+      <div class="card col"><h2>كام واحد فتح التطبيق كل يوم</h2><ol class="bars">${s.days.map((d, i) => `<li aria-label="${day(d.at, { day: 'numeric', month: 'long' })}: ${num(d.n)}"><span>${d.n ? num(d.n) : ''}</span><i class="${i === 13 ? 'now' : ''}" style="height:${d.n ? Math.max(4, (d.n / top) * 110) : 2}px"></i><small>${i % 2 ? day(d.at, { day: 'numeric' }) : ''}</small></li>`).join('')}</ol>${s.since ? `<p class="mute">العدّ بدأ يوم ${day(s.since * 86400000, { day: 'numeric', month: 'long' })}.</p>` : ''}</div>
+      <div class="card"><table class="facts"><thead><tr><td></td><th scope="col">النهارده</th><th scope="col">7 أيام</th></tr></thead><tbody>${row('حسابات جديدة', s.joined)}${row('منشورات', s.posts)}${row('تعليقات', s.comments)}${row('رسايل', s.messages)}</tbody></table></div>
+      <div class="card col"><p class="row"><span class="grow">كل الحسابات</span><b>${num(s.users)}</b></p>${s.waiting ? `<p class="row"><span class="grow">سجّلوا ولسه مأكدوش الإيميل</span><b>${num(s.waiting)}</b></p>` : ''}
+      ${s.space ? `<p class="row"><span class="grow">مساحة الصور والفيديوهات</span><b>${mb(s.space.used)} من ${mb(s.space.limit)} ميجا</b></p>` : ''}</div>
+      <p class="mute">أعداد بس. مش بيظهر هنا مين عمل إيه ولا كلام الناس.</p></div>` };
   },
   async reports() {
     const list = await call('reports'), kinds = { post: 'منشور', comment: 'تعليق', user: 'حساب' };
@@ -337,6 +349,8 @@ function renew() {
   location.reload();
 }
 setInterval(renew, 4000); document.addEventListener('visibilitychange', renew);
+const visit = () => { if (me && me.mail !== 'must' && !document.hidden && !backend.demo) call('visit').catch(() => {}); };
+document.addEventListener('visibilitychange', visit);
 // A new account waits here until its email is confirmed.
 async function confirmGate() {
   const acc = await backend.auth('account');
@@ -351,7 +365,7 @@ async function enter() {
   stack = [{ name: 'home' }]; memo.feed.clear(); await draw();
   let timer; // several events close together cause one refresh
   backend.listen((type) => { if (type.startsWith('version:')) { if (version && version !== type) { stale = true; renew(); } version = type; return; } if (type.startsWith('{')) { hush(); return void calls.receive(JSON.parse(type)); } clearTimeout(timer); timer = setTimeout(() => { if (!me) return; refreshMe().catch(() => {}); const at = stack.at(-1).name; if ((type !== 'note' && at === 'chat') || (at === 'chats' && type === 'message')) draw({ keep: true }); }, 150); });
-  phoneReady();
+  phoneReady(); visit();
 }
 
 // ---- reels ----
@@ -391,7 +405,7 @@ const H = {
   back: () => { if (history.state?.d > 1) history.back(); else back(); },
   retry: () => draw(), restart: () => enter(), gate: (_, id) => gate(id),
   profile: (_, id) => go('profile', { id }), space: (_, id) => go('space', { id }), post: (_, id) => go('post', { id }), chat: (_, id) => go('chat', { id }),
-  friends: () => go('friends'), search: () => go('search'), notes: () => go('notes'), settings: () => go('settings'), reports: () => go('reports'),
+  friends: () => go('friends'), search: () => go('search'), notes: () => go('notes'), settings: () => go('settings'), reports: () => go('reports'), stats: () => go('stats'),
   circle(_, id) { memo.circle = id; return reload(); }, tab(_, id) { memo.tab = id; return reload(); },
   sort(_, id) { memo.sort = id; return reload(); },
   async like(el, id, kind) {

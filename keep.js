@@ -63,7 +63,9 @@ export async function openKeep({ url, dir, selfUrl }) {
       return true;
     },
     async close() { clearInterval(timer); frozen = true; await save(); await pool.query("UPDATE noor_state SET owner='' WHERE id=1 AND owner=$1", [me]); await pool.end(); },
-    async room(size) { return Number((await pool.query('SELECT coalesce(sum(octet_length(data)),0) AS n FROM noor_media')).rows[0].n) + size <= MEDIA_LIMIT; },
+    async used() { return Number((await pool.query('SELECT coalesce(sum(octet_length(data)),0) AS n FROM noor_media')).rows[0].n); },
+    limit: MEDIA_LIMIT,
+    async room(size) { return await this.used() + size <= MEDIA_LIMIT; },
     putMedia: (id, body) => pool.query('INSERT INTO noor_media(id,data) VALUES($1,$2)', [id, body]),
     getMedia: async (id) => (await pool.query('SELECT data FROM noor_media WHERE id=$1', [id])).rows[0]?.data,
     dropMedia: (id) => pool.query('DELETE FROM noor_media WHERE id=$1', [id]),

@@ -353,6 +353,7 @@ const server = http.createServer(async (req, res) => {
       let out;
       try { out = core.call(name, me, args); } catch (e) { if (name === 'signal' && args.t === 'offer') callAnswered(args.user, args.id); throw e; } // nobody was reached, so nothing waits
       if (name === 'signal' && ['answer', 'busy', 'reject'].includes(args.t)) callAnswered(me, args.id);
+      if (name === 'stats' && keep) out.space = { used: await keep.used(), limit: keep.limit };
       if (name === 'me' && MAIL) out.mail = isPending(me) ? 'must' : contactOf(me).confirmed ? '' : 'add';
       return json(200, out);
     }

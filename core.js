@@ -10,6 +10,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS contacts_email ON contacts(email) WHERE confir
 CREATE TABLE IF NOT EXISTS devices(token TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(token) ON DELETE CASCADE, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS devices_user ON devices(user);
 CREATE INDEX IF NOT EXISTS devices_session ON devices(session);
+CREATE TABLE IF NOT EXISTS visits(day INTEGER NOT NULL, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(day,user));
 CREATE TABLE IF NOT EXISTS pending(user INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS codes(user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, hash TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL, PRIMARY KEY(user,kind));
 CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY, user INTEGER NOT NULL, mime TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
@@ -44,6 +45,7 @@ export function migrate(db) {
 }
 
 const DAY = 86400000, PAGE = 15;
+const dayOf = (t) => Math.floor((t + 3 * 3600000) / DAY); // days change at midnight in Riyadh
 const REACTIONS = ['light', 'love', 'laugh', 'wow', 'sad'];
 const CIRCLES = ['uni', 'work', 'hobby'];
 
@@ -403,6 +405,19 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       if (!db.get('SELECT 1 x FROM reports WHERE user=? AND kind=? AND ref=? AND done=0', me, kind, ref))
         db.run('INSERT INTO reports(user,kind,ref,reason,created) VALUES(?,?,?,?,?)', me, kind, ref, text(a.reason, 300, 'السبب', false), now());
     },
+    // The app says that it is open on the screen. Only the day is kept.
+    visit(me) { db.run('INSERT OR IGNORE INTO visits(day,user) VALUES(?,?)', dayOf(now()), me); },
+    stats(me) {
+      if (!user(me).admin) fail(403, 'للمشرفين بس');
+      const today = dayOf(now()), start = today * DAY - 3 * 3600000, week = start - 6 * DAY, real = 'banned=0 AND id NOT IN (SELECT user FROM pending)';
+      const n = (sql, ...a) => db.get(sql, ...a).n, open = (from) => n('SELECT COUNT(DISTINCT user) n FROM visits WHERE day>=?', from);
+      const both = (sql) => ({ today: n(sql, start), week: n(sql, week) }), days = new Map(db.all('SELECT day, COUNT(*) n FROM visits WHERE day>? GROUP BY day', today - 14).map((r) => [r.day, r.n]));
+      return { users: n(`SELECT COUNT(*) n FROM users WHERE ${real}`), waiting: n('SELECT COUNT(*) n FROM pending'),
+        open: { today: open(today), week: open(today - 6), month: open(today - 29) },
+        joined: both(`SELECT COUNT(*) n FROM users WHERE ${real} AND created>=?`), posts: both('SELECT COUNT(*) n FROM posts WHERE created>=?'),
+        comments: both('SELECT COUNT(*) n FROM comments WHERE created>=?'), messages: both('SELECT COUNT(*) n FROM messages WHERE created>=?'),
+        days: Array.from({ length: 14 }, (_, i) => ({ at: (today - 13 + i) * DAY, n: days.get(today - 13 + i) ?? 0 })), since: db.get('SELECT MIN(day) d FROM visits').d };
+    },
     reports(me) {
       if (!user(me).admin) fail(403, 'للمشرفين بس');
       return db.all('SELECT r.*, u.name AS reporter FROM reports r JOIN users u ON u.id=r.user WHERE r.done=0 ORDER BY r.id LIMIT 100').map((r) => {
@@ -453,6 +468,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       for (const m of db.all('SELECT id FROM media WHERE used=0 AND created<?', now() - DAY)) drop(m.id);
       db.run('DELETE FROM sessions WHERE expires<?', now());
       db.run('DELETE FROM codes WHERE expires<?', now());
+      db.run('DELETE FROM visits WHERE day<?', dayOf(now()) - 60);
     },
   };
 }
