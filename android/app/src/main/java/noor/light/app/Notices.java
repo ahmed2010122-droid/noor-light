@@ -50,6 +50,8 @@ public class Notices extends FirebaseMessagingService {
       case "coming": text = "جاي مناسبتك"; page = "event"; break;
       case "soon": text = "مناسبته قربت"; page = "event"; break;
       case "birthday": text = "عيد ميلاده النهارده"; break;
+      case "mention": text = "ذكر اسمك في منشور"; page = "post"; break;
+      case "game": text = "عايز يلعب معاك إكس أو"; page = "game"; break;
       case "report": text = "بعت بلاغ جديد"; break;
       default: text = "عندك إشعار جديد";
     }
