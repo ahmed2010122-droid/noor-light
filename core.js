@@ -54,10 +54,10 @@ export function cleanUsername(v) {
 
 /**
  * @param db        the database object
- * @param emit      (userId, type) => void, tells that person's open screens to refresh
+ * @param emit      (userId, message) => number of open screens it reached
  * @param dropMedia (id) => void, deletes an uploaded file
  */
-export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Date.now } = {}) {
+export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Date.now, iceServers = [] } = {}) {
   const tx = (fn) => { db.run('BEGIN'); try { const r = fn(); db.run('COMMIT'); return r; } catch (e) { db.run('ROLLBACK'); throw e; } };
   const U = 'u.id, u.name, u.username, u.avatar';
   const user = (id) => db.get(`SELECT ${U}, u.bio, u.admin FROM users u WHERE u.id=? AND u.banned=0`, id);
@@ -311,6 +311,21 @@ export function createCore(db, { emit = () => {}, dropMedia = () => {}, now = Da
       const u = other(me, a.user); if (!areFriends(me, u.id)) fail(403, 'الرسايل بين الأصحاب بس');
       db.run('INSERT INTO messages(a,b,text,created) VALUES(?,?,?,?)', me, u.id, text(a.text, 2000, 'الرسالة'), now());
       emit(u.id, 'message');
+    },
+
+    // ---- calls (friends only): passes set-up messages between the two phones ----
+    ice: () => iceServers,
+    signal(me, a) {
+      const t = oneOf(a.t, ['offer', 'answer', 'ice', 'busy', 'reject', 'end', 'missed']), id = text(a.id, 40, 'رقم المكالمة');
+      const u = other(me, a.user); if (!areFriends(me, u.id)) fail(403, 'المكالمات بين الأصحاب بس');
+      const { id: uid, name, avatar } = user(me), m = { id, t, from: { id: uid, name, avatar } };
+      if (t === 'offer' || t === 'answer') m.sdp = String(a.sdp ?? '').slice(0, 60000);
+      if (t === 'offer') m.video = !!a.video;
+      if (t === 'ice') m.candidate = text(a.candidate, 2000, 'العنوان');
+      const reached = emit(u.id, JSON.stringify(m));
+      if (t === 'answer') emit(me, JSON.stringify({ ...m, t: 'taken', sdp: undefined }));
+      if (t === 'missed' || (t === 'offer' && !reached)) note(u.id, me, 'missed', me);
+      if (t === 'offer' && !reached) fail(409, 'صاحبك مش فاتح التطبيق دلوقتي. هيوصله إشعار إنك اتصلت');
     },
 
     // ---- notifications ----

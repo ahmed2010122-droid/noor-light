@@ -1,9 +1,11 @@
 import { backend } from './backend.js';
+import { createCalls } from './calls.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
 const { call } = backend;
 let me = null, stack = [{ name: 'home' }], ticket = 0;
+const peers = new Map();
 const memo = { circle: 'all', tab: 'group', q: '', feed: new Map() };
 
 // Everything people typed goes through esc() before it joins the page.
@@ -20,6 +22,7 @@ const PATHS = {
   bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4"/>', search: '<circle cx="11" cy="11" r="6"/><path d="M16 16l5 5"/>',
   back: '<path d="M5 12h14M13 6l6 6-6 6"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.500"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
   photo: '<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M4 17l5-5 4 4 3-3 4 4"/><circle cx="15" cy="9.500" r="1"/>', send: '<path d="M20 4L3 11l7 3 3 7z"/>', plus: '<path d="M12 5v14M5 12h14"/>', gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  phone: '<path d="M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/>', video: '<rect x="3" y="6" width="12" height="12" rx="3"/><path d="M15 11l6-4v10l-6-4z"/>', mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>', flip: '<path d="M4 11a8 8 0 0 1 14-5l2 2M20 4v4h-4M20 13a8 8 0 0 1-14 5l-2-2M4 20v-4h4"/>',
   sound: '<path d="M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6"/>',
 };
 const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`;
@@ -35,6 +38,8 @@ function ago(t) {
 const clock = (t) => new Date(t).toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' });
 let toastTimer;
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 3200); }
+
+const calls = createCalls({ call, media: backend.media, esc, icon, toast });
 
 // ---- dialogs ----
 function modal(html, cls = '') {
@@ -141,7 +146,7 @@ const screens = {
   },
   async chat({ id }) {
     const c = await call('chat', { user: id });
-    return { title: c.user.name, left: av(c.user), titleTo: id, bottom: true, html: `<div class="msgs">${c.messages.length ? c.messages.map((m) => `<div class="msg ${m.mine ? 'me' : ''}"><span class="text">${esc(m.text)}</span><small>${Date.now() - m.created > 86400000 ? ago(m.created) + '، ' : ''}${clock(m.created)}${m.mine && m.seen ? '، اتشافت' : ''}</small></div>`).join('') : '<p class="empty">ابدأ المحادثة برسالة.</p>'}</div>`,
+    return { title: c.user.name, left: av(c.user), titleTo: id, bottom: true, right: c.canSend && !backend.demo ? `<button class="ico" data-a="ring" data-id="${id}" aria-label="مكالمة صوتية">${icon('phone')}</button><button class="ico" data-a="ring" data-id="${id}" data-video="1" aria-label="مكالمة فيديو">${icon('video')}</button>` : '', after: () => { peers.set(id, c.user); }, html: `<div class="msgs">${c.messages.length ? c.messages.map((m) => `<div class="msg ${m.mine ? 'me' : ''}"><span class="text">${esc(m.text)}</span><small>${Date.now() - m.created > 86400000 ? ago(m.created) + '، ' : ''}${clock(m.created)}${m.mine && m.seen ? '، اتشافت' : ''}</small></div>`).join('') : '<p class="empty">ابدأ المحادثة برسالة.</p>'}</div>`,
       bar: c.canSend ? `<form class="send" data-f="message" data-id="${id}"><input name="text" id="msg" maxlength="2000" autocomplete="off" placeholder="اكتب رسالة" aria-label="رسالة"><button class="btn" aria-label="إرسال">${icon('send')}</button></form>` : '<p class="mute" style="text-align:center">الرسايل بين الأصحاب بس.</p>' };
   },
   async profile({ id }) {
@@ -161,8 +166,8 @@ const screens = {
   async post({ id }) { return { title: 'المنشور', html: `<div class="list">${posts([await call('post', { id })], '')}</div>`, after: () => H.comments($('[data-a=comments]')) }; },
   async notes() {
     const list = await call('notes'); me.notes = 0;
-    const say = { like: 'نوّر منشورك', comment: 'علّق على منشورك', friendAsk: 'بعتلك طلب صداقة', friendOk: 'قبل طلب الصداقة', joinAsk: 'عايز ينضم لجروب', joinOk: 'قبل انضمامك لجروب' };
-    return { title: 'الإشعارات', html: list.length ? list.map((n) => `<button class="chatrow ${n.seen ? '' : 'new'}" data-a="${n.kind.startsWith('join') ? 'space' : n.kind.startsWith('friend') ? 'profile' : 'post'}" data-id="${n.ref}">${av(n, '', n.actor)}<span class="grow"><b>${esc(n.name)}</b> ${say[n.kind]}${n.spaceName ? ' ' + esc(n.spaceName) : ''}<br><span class="mute">${ago(n.created)}</span></span></button>`).join('') : '<p class="empty">مفيش إشعارات جديدة.</p>' };
+    const say = { like: 'نوّر منشورك', comment: 'علّق على منشورك', friendAsk: 'بعتلك طلب صداقة', friendOk: 'قبل طلب الصداقة', joinAsk: 'عايز ينضم لجروب', joinOk: 'قبل انضمامك لجروب', missed: 'اتصل بيك ومردتش' };
+    return { title: 'الإشعارات', html: list.length ? list.map((n) => `<button class="chatrow ${n.seen ? '' : 'new'}" data-a="${n.kind.startsWith('join') ? 'space' : n.kind.startsWith('friend') ? 'profile' : n.kind === 'missed' ? 'chat' : 'post'}" data-id="${n.ref}">${av(n, '', n.actor)}<span class="grow"><b>${esc(n.name)}</b> ${say[n.kind]}${n.spaceName ? ' ' + esc(n.spaceName) : ''}<br><span class="mute">${ago(n.created)}</span></span></button>`).join('') : '<p class="empty">مفيش إشعارات جديدة.</p>' };
   },
   async settings() {
     const blocked = await call('blockedList');
@@ -218,9 +223,10 @@ function go(name, extra = {}) {
   return draw();
 }
 function back() { if (stack.length > 1) { stack.pop(); draw({ scroll: stack.at(-1).y }); } }
-addEventListener('popstate', () => { const d = $('dialog[open]'); if (d) d.close(); else back(); });
+addEventListener('popstate', () => { if (calls.active()) return; const d = $('dialog[open]'); if (d) d.close(); else back(); });
 // The Android app asks this when the phone's back button is pressed. false means: leave the app.
 window.noorBack = () => {
+  if (calls.active()) return true;
   const d = [...document.querySelectorAll('dialog[open]')].at(-1);
   if (d) d.close(); else if (stack.length > 1) back(); else if (me && stack[0].name !== 'home') H.nav(null, 'home'); else return false;
   return true;
@@ -230,7 +236,7 @@ async function refreshMe() { me = await call('me'); drawNav(); }
 // ---- sign in ----
 const LEGAL = '<a href="terms.html" target="_blank">شروط الاستخدام</a> و<a href="privacy.html" target="_blank">سياسة الخصوصية</a>';
 function gate(mode = 'login') {
-  ticket++; me = null; backend.stop(); const up = mode === 'signup';
+  ticket++; calls.stop(); me = null; backend.stop(); const up = mode === 'signup';
   app.innerHTML = `<main class="gate"><div>${`<div style="text-align:center">${LOGO}</div>`}<h1>نور لايت</h1><p>أصحابك وجروباتك، وكل دايرة تشوف اللي يخصها.</p></div>
     <form class="col" data-f="${mode}"><h2>${up ? 'حساب جديد' : 'تسجيل الدخول'}</h2>
     ${up ? '<label>الاسم<input name="name" maxlength="40" autocomplete="name" required></label>' : ''}
@@ -244,7 +250,7 @@ async function enter() {
   try { me = await call('me'); } catch (e) { if (e.status === 401) return gate(); app.innerHTML = `<div class="empty"><p>${esc(e.message)}</p><br><button class="btn" data-a="restart">جرّب تاني</button></div>`; return; }
   stack = [{ name: 'home' }]; memo.feed.clear(); await draw();
   let timer; // several events close together cause one refresh
-  backend.listen((type) => { clearTimeout(timer); timer = setTimeout(() => { if (!me) return; refreshMe().catch(() => {}); const at = stack.at(-1).name; if ((type !== 'note' && at === 'chat') || (at === 'chats' && type === 'message')) draw({ keep: true }); }, 150); });
+  backend.listen((type) => { if (type.startsWith('{')) return void calls.receive(JSON.parse(type)); clearTimeout(timer); timer = setTimeout(() => { if (!me) return; refreshMe().catch(() => {}); const at = stack.at(-1).name; if ((type !== 'note' && at === 'chat') || (at === 'chats' && type === 'message')) draw({ keep: true }); }, 150); });
 }
 
 // ---- reels ----
@@ -338,6 +344,7 @@ const H = {
     modal(`<form class="col" data-f="profile"><h2>تعديل الحساب</h2><label>الاسم<input name="name" maxlength="40" required value="${esc(me.name)}"></label><label>نبذة عنك<textarea name="bio" rows="3" maxlength="200">${esc(me.bio)}</textarea></label><div class="pick"></div><div class="row">${photoButton('صورة الحساب')}<span class="mute">غيّر صورة الحساب</span></div><button class="btn">حفظ</button></form>`);
   },
   story: (_, id) => openStory(id),
+  ring: (el, id) => calls.start(peers.get(id), !!el.dataset.video),
   sound() { sound = !sound; document.querySelectorAll('.reel video').forEach((v) => { v.muted = !sound; }); toast(sound ? 'الصوت شغال' : 'الصوت مقفول'); },
   async resolve(el, id) { const remove = !!el.dataset.remove; if (remove && !await ask('متأكد؟', 'أيوه')) return; await call('resolve', { id, remove }); await reload(); },
   async logout() { await backend.auth('logout'); gate(); },

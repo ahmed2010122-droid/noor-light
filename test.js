@@ -94,6 +94,20 @@ test('live updates reach the other person', async () => {
   stop.abort();
 });
 
+test('calls are for friends', async () => {
+  const id = 'call-1', sdp = 'v=0';
+  await c.no(403, 'signal', { user: b.id, id, t: 'offer', sdp });
+  await assert.rejects(a.do('signal', { user: b.id, id, t: 'offer', sdp }), { status: 409 }); // b has no open screen
+  assert.ok((await b.do('notes')).some((n) => n.kind === 'missed'));
+  const stop = new AbortController(), r = await fetch(base + 'api/events', { headers: { cookie: b.cookie }, signal: stop.signal }), reader = r.body.getReader(); let got = '';
+  await a.do('signal', { user: b.id, id, t: 'offer', sdp: 'v=0\r\n\r\ndata: x', video: true });
+  while (!got.includes('"offer"')) got += new TextDecoder().decode((await reader.read()).value);
+  const m = JSON.parse(got.split('\n').find((l) => l.startsWith('data: {')).slice(6));
+  assert.equal(m.from.id, a.id); assert.equal(m.video, true); assert.equal(m.sdp, 'v=0\r\n\r\ndata: x'); assert.ok(!('pass' in m.from));
+  await a.no(400, 'signal', { user: b.id, id, t: 'message' }); stop.abort();
+  assert.ok(Array.isArray(await a.do('ice')));
+});
+
 test('uploads', async () => {
   assert.equal((await a.raw('upload', '<script>alert(1)</script>')).status, 415);
   const { data } = await a.raw('upload', PNG);

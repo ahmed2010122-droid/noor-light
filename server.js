@@ -34,10 +34,14 @@ const db = {
 
 // ---- live updates (server-sent events) ----
 const live = new Map();
-const emit = (user, type) => { for (const res of live.get(user) ?? []) res.write(`data: ${type}\n\n`); };
+const emit = (user, message) => { const set = live.get(user) ?? new Set(); for (const res of set) res.write(`data: ${message}\n\n`); return set.size; };
 setInterval(() => { for (const set of live.values()) for (const res of set) res.write(':\n\n'); }, 25000).unref();
 
-const core = createCore(db, { emit, dropMedia: (id) => fs.rm(path.join(UPLOADS, id), { force: true }, () => {}) });
+// STUN helps two phones find each other. Some mobile networks also need a TURN relay (paid, or your own).
+const iceServers = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+if (process.env.TURN_URL) iceServers.push({ urls: process.env.TURN_URL.split(','), username: process.env.TURN_USERNAME, credential: process.env.TURN_PASSWORD });
+
+const core = createCore(db, { iceServers, emit, dropMedia: (id) => fs.rm(path.join(UPLOADS, id), { force: true }, () => {}) });
 
 // One database copy a day, kept for a week, in data/backup.
 const BACKUP = path.join(DATA, 'backup'); fs.mkdirSync(BACKUP, { recursive: true });
