@@ -124,7 +124,7 @@ function limit(key, max, ms) {
 }
 // Visitors of the second address (edge/worker.js) all arrive from one Cloudflare address, so the worker says who they are.
 // Cloudflare itself writes both headers checked here, and only our own worker is believed.
-const DOOR = process.env.DOOR || '', viaDoor = (h) => DOOR && h['cf-worker'] === DOOR && h['cf-connecting-ip'] === '2a06:98c0:3600::103';
+const DOOR = process.env.DOOR ?? (ON_RENDER ? 'ahmed-2010122.workers.dev' : ''), viaDoor = (h) => DOOR && h['cf-worker'] === DOOR && h['cf-connecting-ip'] === '2a06:98c0:3600::103';
 const ipOf = (req) => (PROXY && ((viaDoor(req.headers) && req.headers['x-noor-ip']) || (req.headers[IP_HEADER] || '').split(',').pop().trim())) || req.socket.remoteAddress;
 
 // ---- email: confirming an address and getting back a forgotten password ----
@@ -365,7 +365,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x').pathname;
   const json = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
   try {
-    if (url === '/health') return json(200, { ok: true, notices: !!sendPush, videos: !!videoKey() });
+    if (url === '/health') return json(200, { ok: true, notices: !!sendPush, videos: !!videoKey(), door: !!viaDoor(req.headers) });
     if (url === '/handover' && req.method === 'POST' && keep) return json(await keep.handover(req.headers['x-handover']) ? 200 : 403, {});
     if (url.startsWith('/api/')) {
       const name = url.slice(5), me = whoIs(req);
