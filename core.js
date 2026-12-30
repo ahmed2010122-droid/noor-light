@@ -398,9 +398,10 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     },
     blockedList: (me) => db.all(`SELECT ${U} FROM blocks k JOIN users u ON u.id=k.b WHERE k.a=?`, me),
     report(me, a) {
-      const kind = oneOf(a.kind, ['post', 'comment', 'user']), ref = int(a.ref);
+      const kind = oneOf(a.kind, ['post', 'comment', 'user', 'message']), ref = int(a.ref);
       if (kind === 'post') post(me, ref);
       else if (kind === 'user') other(me, ref);
+      else if (kind === 'message') db.get('SELECT 1 x FROM messages WHERE id=? AND b=?', ref, me) ?? gone(); // only the person who received it
       else post(me, (db.get('SELECT post FROM comments WHERE id=?', ref) ?? gone()).post);
       if (!db.get('SELECT 1 x FROM reports WHERE user=? AND kind=? AND ref=? AND done=0', me, kind, ref))
         db.run('INSERT INTO reports(user,kind,ref,reason,created) VALUES(?,?,?,?,?)', me, kind, ref, text(a.reason, 300, 'السبب', false), now());
@@ -423,6 +424,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       return db.all('SELECT r.*, u.name AS reporter FROM reports r JOIN users u ON u.id=r.user WHERE r.done=0 ORDER BY r.id LIMIT 100').map((r) => {
         const x = r.kind === 'user' ? db.get('SELECT name, username AS text, avatar AS media FROM users WHERE id=?', r.ref)
           : r.kind === 'post' ? db.get('SELECT u.name, p.text, p.media, p.kind AS type FROM posts p JOIN users u ON u.id=p.user WHERE p.id=?', r.ref)
+          : r.kind === 'message' ? db.get('SELECT u.name, m.text, m.media, m.type, m.secs FROM messages m JOIN users u ON u.id=m.a WHERE m.id=?', r.ref)
           : db.get('SELECT u.name, c.text FROM comments c JOIN users u ON u.id=c.user WHERE c.id=?', r.ref);
         return { ...r, target: x ?? null };
       });
@@ -430,21 +432,28 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     resolve(me, a) {
       if (!user(me).admin) fail(403, 'للمشرفين بس');
       const r = db.get('SELECT * FROM reports WHERE id=?', int(a.id)) ?? gone();
-      if (a.remove) {
+      const stop = (id) => {
+        if (id === me) fail(400, 'مينفعش توقف حسابك');
+        db.run('UPDATE users SET banned=1 WHERE id=?', id); db.run('DELETE FROM sessions WHERE user=?', id);
+      };
+      if (r.kind === 'message' && (a.remove || a.stop)) {
+        const m = db.get('SELECT * FROM messages WHERE id=?', r.ref);
+        if (m) { if (a.stop) stop(m.a); db.run('DELETE FROM messages WHERE id=?', m.id); drop(m.media); emit(m.a, 'message'); emit(m.b, 'message'); }
+      } else if (a.remove) {
         if (r.kind === 'post') removePost(r.ref);
         else if (r.kind === 'comment') db.run('DELETE FROM comments WHERE id=?', r.ref);
-        else {
-          if (r.ref === me) fail(400, 'مينفعش توقف حسابك');
-          db.run('UPDATE users SET banned=1 WHERE id=?', r.ref); db.run('DELETE FROM sessions WHERE user=?', r.ref);
-        }
+        else stop(r.ref);
       }
       db.run('UPDATE reports SET done=1 WHERE kind=? AND ref=?', r.kind, r.ref);
     },
   };
 
   return {
-    // A file sent in a private chat opens for its two people only.
-    mayOpen(me, id) { const m = db.get('SELECT a, b FROM messages WHERE media=?', id); return !m || m.a === me || m.b === me; },
+    // A file sent in a private chat opens for its two people only, and for an admin while a report about that message is open.
+    mayOpen(me, id) {
+      const m = db.get('SELECT id, a, b FROM messages WHERE media=?', id);
+      return !m || m.a === me || m.b === me || !!(user(me)?.admin && db.get("SELECT 1 x FROM reports WHERE kind='message' AND ref=? AND done=0", m.id));
+    },
     call(name, me, args) {
       if (!Object.hasOwn(actions, name)) fail(404, 'طلب غير معروف');
       if (!Number.isSafeInteger(me) || !user(me)) fail(401, 'سجّل دخولك الأول');

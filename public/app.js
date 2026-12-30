@@ -155,7 +155,7 @@ const screens = {
   },
   async chat({ id }) {
     const c = await call('chat', { user: id });
-    return { title: c.user.name, left: av(c.user), titleTo: id, bottom: true, right: c.canSend && !backend.demo ? `<button class="ico" data-a="ring" data-id="${id}" aria-label="مكالمة صوتية">${icon('phone')}</button><button class="ico" data-a="ring" data-id="${id}" data-video="1" aria-label="مكالمة فيديو">${icon('video')}</button>` : '', after: () => { peers.set(id, c.user); }, html: `<div class="msgs">${c.messages.length ? c.messages.map((m) => `<div class="msg ${m.mine ? 'me' : ''}">${bubble(m)}<small>${Date.now() - m.created > 86400000 ? ago(m.created) + '، ' : ''}${clock(m.created)}${m.mine && m.seen ? '، اتشافت' : ''}</small></div>`).join('') : '<p class="empty">ابدأ المحادثة برسالة.</p>'}</div>`,
+    return { title: c.user.name, left: av(c.user), titleTo: id, bottom: true, right: c.canSend && !backend.demo ? `<button class="ico" data-a="ring" data-id="${id}" aria-label="مكالمة صوتية">${icon('phone')}</button><button class="ico" data-a="ring" data-id="${id}" data-video="1" aria-label="مكالمة فيديو">${icon('video')}</button>` : '', after: () => { peers.set(id, c.user); }, html: `<div class="msgs">${c.messages.length ? c.messages.map((m) => `<div class="msg ${m.mine ? 'me' : ''}">${bubble(m)}<small>${Date.now() - m.created > 86400000 ? ago(m.created) + '، ' : ''}${clock(m.created)}${m.mine && m.seen ? '، اتشافت' : ''}${m.mine || backend.demo ? '' : `<button class="flag" data-a="reportMessage" data-id="${m.id}" aria-label="بلاغ عن الرسالة">${icon('more')}</button>`}</small></div>`).join('') : '<p class="empty">ابدأ المحادثة برسالة.</p>'}</div>`,
       bar: c.canSend ? `<form class="send chatbar" data-f="message" data-id="${id}">${backend.demo ? '' : `<label class="ico" title="صورة">${icon('photo')}<input type="file" accept="image/*" data-chatpic aria-label="ابعت صورة"></label>`}<input name="text" id="msg" maxlength="2000" autocomplete="off" placeholder="اكتب رسالة" aria-label="رسالة">${backend.demo ? '' : `<button type="button" class="btn mic" data-a="record" data-id="${id}" aria-label="رسالة صوتية">${icon('mic')}</button>`}<button class="btn go" aria-label="إرسال">${icon('send')}</button></form>` : '<p class="mute" style="text-align:center">الرسايل بين الأصحاب بس.</p>' };
   },
   async profile({ id }) {
@@ -204,9 +204,9 @@ const screens = {
       <p class="mute">أعداد بس. مش بيظهر هنا مين عمل إيه ولا كلام الناس.</p></div>` };
   },
   async reports() {
-    const list = await call('reports'), kinds = { post: 'منشور', comment: 'تعليق', user: 'حساب' };
-    return { title: 'البلاغات', html: `<div class="list">${list.map((r) => `<div class="card col"><div><b>${kinds[r.kind]} ${esc(r.target?.name ?? 'اتحذف')}</b><p class="mute">بلاغ من ${esc(r.reporter)}، ${ago(r.created)}</p></div>${r.target?.text ? `<p class="text">${esc(r.target.text)}</p>` : ''}${r.target?.media ? (r.target.type === 'reel' ? `<video controls playsinline src="${esc(backend.media(r.target.media))}" style="max-height:240px"></video>` : `<img src="${esc(backend.media(r.target.media))}" alt="المحتوى المبلغ عنه" style="max-width:100%;max-height:240px;object-fit:contain">`) : ''}${r.reason ? `<p>السبب: ${esc(r.reason)}</p>` : ''}
-      <div class="row"><button class="btn bad grow" data-a="resolve" data-id="${r.id}" data-remove="1">${r.kind === 'user' ? 'إيقاف الحساب' : 'حذف'}</button><button class="btn soft grow" data-a="resolve" data-id="${r.id}">تجاهل</button></div></div>`).join('') || '<p class="empty">مفيش بلاغات مفتوحة.</p>'}</div>` };
+    const list = await call('reports'), kinds = { post: 'منشور', comment: 'تعليق', user: 'حساب', message: 'رسالة خاصة من' };
+    return { title: 'البلاغات', html: `<div class="list">${list.map((r) => `<div class="card col"><div><b>${kinds[r.kind]} ${esc(r.target?.name ?? 'اتحذف')}</b><p class="mute">بلاغ من ${esc(r.reporter)}، ${ago(r.created)}</p></div>${r.kind === 'message' ? (r.target ? `<div class="msg" style="background:var(--bg);align-self:stretch;max-width:100%">${bubble(r.target)}</div>` : '') : r.target?.text ? `<p class="text">${esc(r.target.text)}</p>` : ''}${r.kind !== 'message' && r.target?.media ? (r.target.type === 'reel' ? `<video controls playsinline src="${esc(backend.media(r.target.media))}" style="max-height:240px"></video>` : `<img src="${esc(backend.media(r.target.media))}" alt="المحتوى المبلغ عنه" style="max-width:100%;max-height:240px;object-fit:contain">`) : ''}${r.reason ? `<p>السبب: ${esc(r.reason)}</p>` : ''}
+      <div class="row"><button class="btn bad grow" data-a="resolve" data-id="${r.id}" data-remove="1">${r.kind === 'user' ? 'إيقاف الحساب' : 'حذف'}</button><button class="btn soft grow" data-a="resolve" data-id="${r.id}">تجاهل</button></div>${r.kind === 'message' && r.target ? `<button class="btn soft" data-a="resolve" data-id="${r.id}" data-stop="1">إيقاف حساب المرسل</button>` : ''}</div>`).join('') || '<p class="empty">مفيش بلاغات مفتوحة.</p>'}</div>` };
   },
 };
 const joinLabel = (s) => s.kind === 'page' ? (s.status ? 'متابَعة' : 'متابعة') : s.status === 'ok' ? 'عضو' : s.status ? 'الطلب اتبعت' : 'انضم';
@@ -477,12 +477,13 @@ const H = {
   },
   story: (_, id) => openStory(id),
   ring: (el, id) => (hush(), calls.start(peers.get(id), !!el.dataset.video)),
+  async reportMessage(_, id) { if (await menu([['report', 'بلاغ عن الرسالة']])) await report('message', id); },
   record: (_, id) => recordVoice(id),
   async voice(_, id) { if (playing === id && !player.paused) return hush(); if (playing !== id) { player.src = backend.media(id); playing = id; } try { await player.play(); } catch (e) { if (e.name !== 'AbortError') { playing = null; showPlayer(); throw new Error('مقدرناش نشغّل التسجيل'); } } },
   zoom(_, id) { modal(`<img src="${esc(backend.media(id))}" alt="صورة في المحادثة"><form method="dialog"><button class="btn wide">إغلاق</button></form>`, 'zoom'); },
   theme(_, id) { localStorage.setItem('theme', id); document.documentElement.dataset.theme = id; return reload(); },
   sound() { sound = !sound; document.querySelectorAll('.reel video').forEach((v) => { v.muted = !sound; }); toast(sound ? 'الصوت شغال' : 'الصوت مقفول'); },
-  async resolve(el, id) { const remove = !!el.dataset.remove; if (remove && !await ask('متأكد؟', 'أيوه')) return; await call('resolve', { id, remove }); await reload(); },
+  async resolve(el, id) { const remove = !!el.dataset.remove, stop = !!el.dataset.stop; if ((remove || stop) && !await ask('متأكد؟', 'أيوه')) return; await call('resolve', { id, remove, stop }); await reload(); },
   async resend() {
     const say = (t) => { memo.mail = t; const p = $('#mailsaid'); if (p) p.textContent = t; };
     say('بنبعت الكود…');
@@ -492,7 +493,7 @@ const H = {
   async deleteAccount() { const pw = await ask('كل منشوراتك ورسايلك وجروباتك هتتمسح ومش هترجع.', 'احذف حسابي', { label: 'كلمة السر للتأكيد', type: 'password' }); if (pw) { await backend.auth('deleteAccount', { password: pw }); gate(); toast('الحساب اتحذف'); } },
   async reset() { if (await ask('ترجّع التجربة لأولها؟ اللي كتبته هيتمسح.', 'ابدأ من الأول')) { await backend.reset(); await enter(); } },
 };
-async function report(kind, ref) { const reason = await ask('بلاغ', 'ابعت البلاغ', { label: 'إيه المشكلة؟ (اختياري)' }); if (reason !== null) { await call('report', { kind, ref, reason }); toast('البلاغ وصل للمشرفين'); } }
+async function report(kind, ref) { const reason = await ask(kind === 'message' ? 'بلاغ عن الرسالة. المشرف هيشوف الرسالة دي بس، مش باقي المحادثة.' : 'بلاغ', 'ابعت البلاغ', { label: 'إيه المشكلة؟ (اختياري)' }); if (reason !== null) { await call('report', { kind, ref, reason }); toast('البلاغ وصل للمشرفين'); } }
 async function block(user, name) { if (await ask(`تحظر ${name}؟ مش هتشوفوا بعض خالص.`, 'حظر')) { await call('block', { user, on: true }); toast('اتحظر'); stack = [stack[0]]; await draw(); } }
 async function drawComments(art) {
   const id = Number(art.dataset.post), box = $('.coms', art), list = await call('comments', { post: id });

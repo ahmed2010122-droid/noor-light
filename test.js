@@ -278,6 +278,17 @@ test('photos and voice in chat, reactions and replies', async () => {
   await q.do('deleteAccount', { password: 'password-1' }); assert.equal((await get(p, pic)).status, 404);
 });
 
+test('a reported message shows the admin that message only', async () => {
+  const p = await join('rr1'), q = await join('rr2'), z = await join('rr3'); await befriend(p, q);
+  const pic = (await p.raw('upload', PNG)).data.id, open = async () => (await fetch(base + 'media/' + pic, { headers: { cookie: boss.cookie } })).status;
+  await p.do('send', { user: q.id, text: 'keep this private' }); await p.do('send', { user: q.id, type: 'image', media: pic, text: 'bad one' });
+  const [first, bad] = (await q.do('chat', { user: p.id })).messages; assert.equal(await open(), 404);
+  await z.no(404, 'report', { kind: 'message', ref: bad.id }); await p.no(404, 'report', { kind: 'message', ref: bad.id }); await q.do('report', { kind: 'message', ref: bad.id, reason: 'why' });
+  const list = await boss.do('reports'), r = list.find((x) => x.kind === 'message'); assert.deepEqual([r.target.name, r.target.text, r.target.media], ['rr1', 'bad one', pic]); assert.ok(!JSON.stringify(list).includes('keep this private')); assert.equal(await open(), 200);
+  await z.no(403, 'resolve', { id: r.id, remove: true }); await boss.do('resolve', { id: r.id, remove: true }); assert.equal(await open(), 404); assert.deepEqual((await q.do('chat', { user: p.id })).messages.map((m) => m.id), [first.id]);
+  await q.do('report', { kind: 'message', ref: first.id }); await boss.do('resolve', { id: (await boss.do('reports')).find((x) => x.kind === 'message').id, stop: true }); await p.no(401, 'me');
+});
+
 test('numbers for the admin', async () => {
   const p = await join('ss1'); await p.no(403, 'stats'); const s0 = await boss.do('stats');
   await p.do('visit'); await p.do('visit'); await p.do('createPost', { text: 'x', audience: 'friends' }); const s = await boss.do('stats');
