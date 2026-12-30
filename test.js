@@ -48,7 +48,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 let a, b, c, boss;
 
 
-test('the pages have no syntax errors', () => { for (const f of ['app.js', 'calls.js', 'backend.js', 'more.js', 'stories.js']) assert.equal(spawnSync(process.execPath, ['--check', path.join(import.meta.dirname, 'public', f)]).status, 0, f); });
+test('the pages have no syntax errors', () => { for (const f of ['app.js', 'calls.js', 'party.js', 'backend.js', 'more.js', 'stories.js']) assert.equal(spawnSync(process.execPath, ['--check', path.join(import.meta.dirname, 'public', f)]).status, 0, f); });
 
 test('accounts', async () => {
   a = await join('aaa'); b = await join('bbb'); c = await join('ccc'); boss = await join('boss');
@@ -393,6 +393,15 @@ test('removing a message from my own view', async () => {
 test('a message from the admin', async () => {
   const p = await join('an1'); await p.no(403, 'setNotice', { text: 'x' }); assert.equal((await p.do('today')).notice, null); await boss.do('setNotice', { text: ' hello all ' }); assert.equal((await p.do('today')).notice.text, 'hello all');
   await p.no(403, 'setNotice', { text: '' }); await boss.no(400, 'setNotice', { text: 'x'.repeat(501) }); await boss.do('setNotice', { text: '' }); assert.equal((await p.do('today')).notice, null);
+});
+
+test('group calls', async () => {
+  const p = await join('gc1'), q = await join('gc2'), z = await join('gc3'), o = await join('gc4'); for (const x of [q, z]) await befriend(p, x); const r = (await p.do('createRoom', { name: 'fam', users: [q.id, z.id] })).id;
+  await o.no(404, 'partyJoin', { room: r, sess: 's' }); const first = await p.do('partyJoin', { room: r, sess: 'sp' }); assert.deepEqual(first.people, []); assert.deepEqual((await q.do('room', { id: r })).party.people, ['gc1']);
+  await q.no(404, 'partySignal', { room: r, sess: 'x', user: p.id, to: 'sp', t: 'ice', candidate: 'c' }); const j = await q.do('partyJoin', { room: r, sess: 'sq' }); assert.deepEqual([j.id, j.people.map((x) => [x.id, x.sess])], [first.id, [[p.id, 'sp']]]);
+  await q.do('partySignal', { room: r, sess: 'sq', user: p.id, to: 'sp', t: 'offer', sdp: 'v=0' }); await q.no(404, 'partySignal', { room: r, sess: 'sq', user: z.id, to: 'sz', t: 'offer', sdp: 'v=0' }); await q.no(404, 'partyPing', { room: r, sess: 'other' }); assert.equal((await q.do('partyPing', { room: r, sess: 'sq' })).people.length, 1);
+  await z.do('block', { user: q.id, on: true }); await z.no(403, 'partyJoin', { room: r, sess: 'sz' }); await p.do('partyLeave', { room: r, sess: 'sp' }); assert.deepEqual((await p.do('room', { id: r })).party.people, ['gc2']); await q.do('roomRemove', { id: r, user: q.id }); assert.equal((await p.do('room', { id: r })).party, null);
+  const ms = (await p.do('room', { id: r })).messages; assert.equal(ms.filter((m) => m.text.startsWith('📞')).length, 1);
 });
 
 test('news and stories by subject', async () => {

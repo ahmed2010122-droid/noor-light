@@ -1,7 +1,7 @@
 import { STORIES, FILMS } from './stories.js';
 
 // Screens for group chats, polls, the question of the day, birthdays, events and the market.
-export function createMoreUI({ rich, call, media, esc, num, icon, av, ago, modal, ask, menu, toast, go, reload, back, me, posts, person, chatBar, msgRow, searchBox, report, uploadPick, photoButton, $, memo }) {
+export function createMoreUI({ rich, party, hush, call, media, esc, num, icon, av, ago, modal, ask, menu, toast, go, reload, back, me, posts, person, chatBar, msgRow, searchBox, report, uploadPick, photoButton, $, memo }) {
   const digits = (v) => String(v ?? '').replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x6f0);
   const MONEY = { SAR: 'ريال', EGP: 'جنيه' };
   const price = (i) => i.price ? `${num(i.price)} ${MONEY[i.money]}` : 'مجاني';
@@ -94,8 +94,8 @@ export function createMoreUI({ rich, call, media, esc, num, icon, av, ago, modal
     },
     async room({ id }) {
       const r = await call('room', { id });
-      return { title: r.name, bottom: true, right: `<button class="ico" data-a="roomInfo" data-id="${id}" aria-label="${r.item ? 'خيارات المحادثة' : 'أعضاء الجروب'}">${icon(r.item ? 'more' : 'groups')}</button>`,
-        html: `<div class="msgs">${r.item ? `<div class="card col" style="background:var(--card)"><button class="btn soft" data-a="item" data-id="${r.item}">شوف الإعلان</button>${SAFE}</div>` : ''}${r.messages.length ? r.messages.map((m) => msgRow(m, true)).join('') : '<p class="empty">ابدأ الكلام برسالة.</p>'}</div>`, bar: chatBar(`data-room="${id}"`) };
+      return { title: r.name, bottom: true, right: `${r.item ? '' : `<button class="ico" data-a="party" data-id="${id}" data-name="${esc(r.name)}" aria-label="مكالمة جماعية">${icon('phone')}</button><button class="ico" data-a="party" data-id="${id}" data-name="${esc(r.name)}" data-video="1" aria-label="مكالمة فيديو جماعية">${icon('video')}</button>`}<button class="ico" data-a="roomInfo" data-id="${id}" aria-label="${r.item ? 'خيارات المحادثة' : 'أعضاء الجروب'}">${icon(r.item ? 'more' : 'groups')}</button>`,
+        html: `${r.party ? `<div class="card col live"><b>📞 مكالمة شغالة دلوقتي</b><p class="mute">${r.party.people.map(esc).join('، ')}</p>${r.party.full ? '<p>المكالمة كاملة</p>' : `<div class="row"><button class="btn grow" data-a="party" data-id="${id}" data-name="${esc(r.name)}">انضم صوت</button><button class="btn soft grow" data-a="party" data-id="${id}" data-name="${esc(r.name)}" data-video="1">انضم فيديو</button></div>`}</div>` : ''}<div class="msgs">${r.item ? `<div class="card col" style="background:var(--card)"><button class="btn soft" data-a="item" data-id="${r.item}">شوف الإعلان</button>${SAFE}</div>` : ''}${r.messages.length ? r.messages.map((m) => msgRow(m, true)).join('') : '<p class="empty">ابدأ الكلام برسالة.</p>'}</div>`, bar: chatBar(`data-room="${id}"`) };
     },
     async roomInfo({ id }) {
       const r = await call('room', { id });
@@ -136,6 +136,7 @@ export function createMoreUI({ rich, call, media, esc, num, icon, av, ago, modal
     async leaveRoom(_, id) { if (await ask('تخرج؟ مش هتشوف الرسايل بعد كده.', 'اخرج')) { await call('roomRemove', { id }); toast('خرجت'); back(); back(); } },
     async editNotice() { const { notice: n } = await call('notice'); modal(`<form class="col" data-f="notice"><h2>رسالة من الإدارة</h2><p class="mute">بتظهر ثابتة فوق في الرئيسية لكل الناس، وإنت بس اللي تقدر تغيّرها أو تشيلها.</p><textarea name="text" rows="5" maxlength="500" aria-label="الرسالة" placeholder="اكتب رسالتك" required>${esc(n?.text ?? '')}</textarea><button class="btn">انشرها</button>${n ? '<button type="button" class="btn bad" data-a="dropNotice">شيل الرسالة</button>' : ''}</form>`); },
     async dropNotice(el) { await call('setNotice', { text: '' }); el.closest('dialog').close(); toast('الرسالة اتشالت'); await reload(); },
+    async party(el, id) { hush(); await party.join(Number(id), el.dataset.name, !!el.dataset.video); },
     async roomMessageMenu(el, id) {
       const k = await menu([el.dataset.mine && ['del', 'حذف من عند الكل'], ['hide', 'حذف من عندي بس'], !el.dataset.mine && ['report', 'بلاغ عن الرسالة']]);
     if (k === 'hide' && await ask('تحذف الرسالة من عندك؟ هتفضل ظاهرة عند غيرك.', 'حذف')) { await call('hideRoomMessage', { id }); toast('الرسالة اتحذفت من عندك'); await reload(); }

@@ -1,6 +1,6 @@
 // Voice and video calls between two friends. Sound and picture go straight between the two phones (WebRTC);
 // the server only passes the short messages that set the call up.
-export function createCalls({ call, media, esc, icon, toast }) {
+export function createCalls({ call, media, esc, icon, toast, busy }) {
   let c = null, sending = Promise.resolve(), servers;
   const $ = (s) => c?.box.querySelector(s);
   // One at a time, so the other phone receives them in order.
@@ -106,10 +106,10 @@ export function createCalls({ call, media, esc, icon, toast }) {
   async function flush() { for (const x of c.early.splice(0)) await c.pc.addIceCandidate(JSON.parse(x)).catch(() => {}); }
 
   return {
-    active: () => !!c,
+    ring, stopRing, active: () => !!c,
     stop: () => finish(null),
     async start(peer, video) {
-      if (c) return;
+      if (c || busy()) return;
       open(peer, video, crypto.randomUUID(), false); const mine = c;
       try {
         await connect(); await c.pc.setLocalDescription(await c.pc.createOffer());
@@ -120,7 +120,7 @@ export function createCalls({ call, media, esc, icon, toast }) {
     async receive(m) {
       if (m.t === 'offer') {
         if (c?.id === m.id) return; // the same call again, after a reconnect
-        if (c) return void call('signal', { user: m.from.id, id: m.id, t: 'busy' }).catch(() => {});
+        if (c || busy()) return void call('signal', { user: m.from.id, id: m.id, t: 'busy' }).catch(() => {});
         open(m.from, !!m.video, m.id, true); c.offer = m.sdp; return ring([0, 0.5]);
       }
       if (!c || c.id !== m.id) return;

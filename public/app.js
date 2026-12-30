@@ -1,5 +1,6 @@
 import { backend } from './backend.js';
 import { createCalls } from './calls.js';
+import { createParty } from './party.js';
 import { createMoreUI } from './more.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -43,7 +44,9 @@ const clock = (t) => new Date(t).toLocaleTimeString('ar-EG', { hour: 'numeric', 
 let toastTimer;
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 3200); }
 
-const calls = createCalls({ call, media: backend.media, esc, icon, toast });
+const one = createCalls({ call, media: backend.media, esc, icon, toast, busy: () => party.active() });
+const party = createParty({ call, media: backend.media, esc, icon, toast, busy: () => one.active(), ring: one.ring, stopRing: one.stopRing });
+const calls = { start: one.start, active: () => one.active() || party.active(), stop() { one.stop(); party.stop(); }, receive: (m) => (m.t.startsWith('party') ? party : one).receive(m) };
 
 // ---- dialogs ----
 function modal(html, cls = '') {
@@ -585,7 +588,7 @@ const F = {
   async message(f, v) { if (!v.text.trim()) return; await sendTo(f, { text: v.text }); f.reset(); await draw(); $('#msg')?.focus(); },
 };
 
-const more = createMoreUI({ rich, call, media: backend.media, esc, num, icon, av, ago, modal, ask, menu, toast, go, reload, back: () => H.back(), me: () => me, posts, person, chatBar, msgRow, searchBox, report, uploadPick, photoButton, $, memo });
+const more = createMoreUI({ rich, party, hush: () => hush(), call, media: backend.media, esc, num, icon, av, ago, modal, ask, menu, toast, go, reload, back: () => H.back(), me: () => me, posts, person, chatBar, msgRow, searchBox, report, uploadPick, photoButton, $, memo });
 Object.assign(screens, more.screens); Object.assign(results, more.results); Object.assign(H, more.H); Object.assign(F, more.F);
 
 async function guard(fn, el) {

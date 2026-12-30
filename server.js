@@ -50,7 +50,7 @@ const ringing = new Map(); // user -> { id, lines, until }
 function holdCall(user, message) {
   if (message[0] !== '{') return;
   const m = JSON.parse(message), h = ringing.get(user);
-  if (m.t === 'offer') { if (!h || h.until < Date.now() || h.from === m.from.id) ringing.set(user, { id: m.id, from: m.from.id, lines: [message], until: Date.now() + 45000 }); }
+  if (m.t === 'offer' || m.t === 'party') { if (!h || h.until < Date.now() || h.from === m.from.id) ringing.set(user, { id: m.id, from: m.from.id, lines: [message], until: Date.now() + 45000 }); }
   else if (h?.id === m.id) { if (m.t === 'ice') { if (h.lines.length < 60) h.lines.push(message); } else ringing.delete(user); }
 }
 const callAnswered = (user, id) => { if (ringing.get(user)?.id === id) ringing.delete(user); };
@@ -388,6 +388,7 @@ const server = http.createServer(async (req, res) => {
       let out;
       try { out = core.call(name, me, args); } catch (e) { if (name === 'signal' && args.t === 'offer') callAnswered(args.user, args.id); throw e; } // nobody was reached, so nothing waits
       if (name === 'signal' && ['answer', 'busy', 'reject'].includes(args.t)) callAnswered(me, args.id);
+      if (name === 'partyJoin') callAnswered(me, out.id);
       if (name === 'stats') out.push = { set: pushKeys().length > 0, on: !!sendPush, phones: db.get('SELECT COUNT(DISTINCT user) n FROM devices').n, error: pushError };
       if (name === 'stats') out.videos = !!videoKey();
       if (name === 'stats' && keep) out.space = { used: await keep.used(), limit: keep.limit };

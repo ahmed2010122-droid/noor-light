@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 // Group chats, the question of the day, polls, birthdays, events, and the market. Same rules as core.js: every action checks who may see what.
 export const MORE = `
 CREATE TABLE IF NOT EXISTS rooms(id INTEGER PRIMARY KEY, name TEXT NOT NULL, owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, item INTEGER, created INTEGER NOT NULL);
@@ -28,8 +29,17 @@ export function createMore({ db, tx, U, user, other, blocked, areFriends, note, 
   const room = (me, id) => db.get('SELECT r.* FROM rooms r JOIN room_members m ON m.room=r.id AND m.user=? WHERE r.id=?', me, int(id)) ?? gone();
   const people = (id) => db.all(`SELECT ${U} FROM room_members m JOIN users u ON u.id=m.user WHERE m.room=? AND u.banned=0 ORDER BY u.name`, id);
   const tell = (id, except) => { for (const m of db.all('SELECT user FROM room_members WHERE room=?', id)) if (m.user !== except) emit(m.user, 'message'); };
+  // Group calls. Who is inside is kept in memory only: { id, video, rang, people: user -> { sess, seen } }.
+  const rang = new Map(), parties = new Map(), PARTY = 6, inside = (r) => { const p = parties.get(r); if (!p) return; for (const [id, x] of p.people) if (x.seen < now() - 45000) partyDrop(r, id); return parties.get(r); };
+  const partyDrop = (r, id) => {
+    const p = parties.get(r), x = p?.people.get(id); if (!x) return; p.people.delete(id); const line = (t) => JSON.stringify({ id: p.id, t, room: r, sess: x.sess, from: { id } });
+    if (p.people.size) for (const k of p.people.keys()) emit(k, line('partyLeft')); else { parties.delete(r); for (const m of db.all('SELECT user FROM room_members WHERE room=?', r)) { emit(m.user, line('partyOver')); push(m.user, { kind: 'hangup', name: '', ref: 0, tag: 'party:' + r }); } }
+    tell(r);
+  };
+  const partyList = (p, me) => [...p.people].filter(([id]) => id !== me).map(([id, x]) => { const u = user(id); return { id, name: u.name, avatar: u.avatar, sess: x.sess }; });
   const removeRoom = (id) => { const files = db.all('SELECT media FROM room_messages WHERE room=? AND media IS NOT NULL', id); db.run('DELETE FROM rooms WHERE id=?', id); files.forEach((f) => drop(f.media)); };
   const leave = (r, id) => {
+    partyDrop(r.id, id);
     db.run('DELETE FROM room_members WHERE room=? AND user=?', r.id, id);
     const next = db.get('SELECT user FROM room_members WHERE room=? ORDER BY rowid LIMIT 1', r.id);
     if (!next) return removeRoom(r.id);
@@ -64,7 +74,7 @@ export function createMore({ db, tx, U, user, other, blocked, areFriends, note, 
     room(me, a) {
       const r = room(me, a.id), messages = db.all(`SELECT x.id, x.user, x.user=${me} AS mine, x.text, x.media, x.type, x.secs, x.created, u.name, u.avatar FROM room_messages x JOIN users u ON u.id=x.user WHERE x.room=? AND ${roomSql(me)} ORDER BY x.id DESC LIMIT 60`, r.id).reverse();
       if (messages.length) db.run('UPDATE room_members SET seen=max(seen,?) WHERE room=? AND user=?', messages.at(-1).id, r.id, me);
-      return { id: r.id, name: r.name, item: r.item, mine: r.owner === me, people: people(r.id), messages };
+      return { id: r.id, name: r.name, item: r.item, mine: r.owner === me, people: people(r.id), messages, party: inside(r.id) ? { people: partyList(inside(r.id), 0).map((u) => u.name), full: inside(r.id).people.size >= PARTY } : null };
     },
     createRoom(me, a) {
       const name = text(a.name, 60, 'اسم الجروب');
@@ -94,6 +104,27 @@ export function createMore({ db, tx, U, user, other, blocked, areFriends, note, 
       });
       const name = `${user(me).name} في ${r.name}`;
       for (const p of people(r.id)) if (p.id !== me && !blocked(me, p.id)) { emit(p.id, 'message'); push(p.id, { kind: 'room', name, ref: r.id, tag: 'room:' + r.id }); }
+    },
+    partyJoin(me, a) {
+      const r = room(me, a.room); if (r.item) fail(400, 'المكالمات الجماعية في الجروبات بس'); const sess = text(a.sess, 40, 'رقم المكالمة'); let p = inside(r.id); const fresh = !p;
+      if (p && [...p.people.keys()].some((id) => id !== me && blocked(me, id))) fail(403, 'مينفعش تنضم للمكالمة دي');
+      if (p && !p.people.has(me) && p.people.size >= PARTY) fail(409, 'المكالمة كاملة، أقصاها 6 أشخاص');
+      if (fresh) parties.set(r.id, p = { id: crypto.randomUUID(), people: new Map() });
+      p.people.set(me, { sess, seen: now() }); const from = user(me), who = { id: me, name: from.name, avatar: from.avatar };
+      emit(me, JSON.stringify({ id: p.id, t: 'partyMine', room: r.id, sess, from: { id: me } })); push(me, { kind: 'hangup', name: '', ref: 0, tag: 'party:' + r.id });
+      if (fresh && !a.again && (rang.get(r.id) ?? 0) < now() - 20000) {
+        rang.set(r.id, now()); db.run("INSERT INTO room_messages(room,user,text,created) VALUES(?,?,'📞 بدأت مكالمة جماعية',?)", r.id, me, now());
+        for (const m of people(r.id)) if (m.id !== me && !blocked(me, m.id)) { emit(m.id, JSON.stringify({ id: p.id, t: 'party', room: r.id, name: r.name, from: who })); push(m.id, { kind: a.video ? 'video' : 'call', name: `${from.name} في ${r.name}`, ref: r.id, tag: 'party:' + r.id }); }
+      }
+      tell(r.id); return { id: p.id, people: partyList(p, me) };
+    },
+    partyPing(me, a) { const r = room(me, a.room), p = inside(r.id), x = p?.people.get(me); if (!x || x.sess !== a.sess) gone(); x.seen = now(); return { id: p.id, people: partyList(p, me) }; },
+    partyLeave(me, a) { const id = int(a.room); if (parties.get(id)?.people.get(me)?.sess === a.sess) partyDrop(id, me); },
+    partySignal(me, a) {
+      const r = room(me, a.room), p = inside(r.id), x = p?.people.get(me), y = p?.people.get(int(a.user)); if (!x || !y || x.sess !== a.sess || y.sess !== a.to) gone();
+      const t = oneOf(a.t, ['offer', 'answer', 'ice']), u = user(me), m = { id: p.id, t: 'party' + t[0].toUpperCase() + t.slice(1), room: r.id, sess: x.sess, to: y.sess, from: { id: me, name: u.name, avatar: u.avatar } };
+      if (t === 'ice') m.candidate = text(a.candidate, 2000, 'العنوان'); else m.sdp = String(a.sdp ?? '').slice(0, 60000);
+      emit(int(a.user), JSON.stringify(m));
     },
     // One message from the admin stays at the top of everyone's home page until the admin changes or removes it.
     setNotice(me, a) {
