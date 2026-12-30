@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY, user INTEGER NOT NULL
 
 // Columns added after the first release. Runs at every start and only adds what is missing.
 export function migrate(db) {
-  for (const [table, column, type] of [['messages', 'media', 'TEXT'], ['messages', 'type', "TEXT NOT NULL DEFAULT ''"], ['messages', 'secs', 'INTEGER NOT NULL DEFAULT 0'], ['likes', 'kind', "TEXT NOT NULL DEFAULT 'light'"], ['comments', 'parent', 'INTEGER REFERENCES comments(id) ON DELETE CASCADE']])
+  for (const [table, column, type] of [['messages', 'media', 'TEXT'], ['messages', 'type', "TEXT NOT NULL DEFAULT ''"], ['messages', 'secs', 'INTEGER NOT NULL DEFAULT 0'], ['messages', 'gone', 'INTEGER NOT NULL DEFAULT 0'], ['likes', 'kind', "TEXT NOT NULL DEFAULT 'light'"], ['comments', 'parent', 'INTEGER REFERENCES comments(id) ON DELETE CASCADE']])
     if (!db.get('SELECT 1 x FROM pragma_table_info(?) WHERE name=?', table, column)) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   db.run('CREATE INDEX IF NOT EXISTS messages_media ON messages(media) WHERE media IS NOT NULL');
   db.run('CREATE INDEX IF NOT EXISTS comments_parent ON comments(parent) WHERE parent IS NOT NULL');
@@ -133,7 +133,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     me(me) {
       const u = user(me);
       return { ...u,
-        chats: db.get('SELECT COUNT(DISTINCT a) n FROM messages WHERE b=? AND seen=0', me).n,
+        chats: db.get('SELECT COUNT(DISTINCT a) n FROM messages WHERE b=? AND seen=0 AND gone=0', me).n,
         notes: db.get('SELECT COUNT(*) n FROM notes WHERE user=? AND seen=0', me).n };
     },
 
@@ -334,8 +334,8 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     },
 
     // ---- private chat (friends only) ----
-    chats: (me) => db.all(`SELECT ${U}, x.text, x.type, x.created, x.a=${me} AS mine, (SELECT COUNT(*) FROM messages n WHERE n.a=u.id AND n.b=${me} AND n.seen=0) AS unread
-      FROM (SELECT CASE WHEN a=${me} THEN b ELSE a END AS who, MAX(id) AS last FROM messages WHERE a=${me} OR b=${me} GROUP BY who) t
+    chats: (me) => db.all(`SELECT ${U}, x.text, x.type, x.created, x.a=${me} AS mine, (SELECT COUNT(*) FROM messages n WHERE n.a=u.id AND n.b=${me} AND n.seen=0 AND n.gone=0) AS unread
+      FROM (SELECT CASE WHEN a=${me} THEN b ELSE a END AS who, MAX(id) AS last FROM messages WHERE (a=${me} OR b=${me}) AND gone=0 GROUP BY who) t
       JOIN messages x ON x.id=t.last JOIN users u ON u.id=t.who
       WHERE u.banned=0 AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.a=u.id AND k.b=${me}) OR (k.a=${me} AND k.b=u.id)) ORDER BY x.id DESC`),
     chat(me, a) {
@@ -343,7 +343,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       const { changes } = db.get('SELECT COUNT(*) AS changes FROM messages WHERE a=? AND b=? AND seen=0', u.id, me);
       if (changes) { db.run('UPDATE messages SET seen=1 WHERE a=? AND b=?', u.id, me); emit(u.id, 'seen'); }
       return { user: u, canSend: areFriends(me, u.id),
-        messages: db.all('SELECT id, a=? AS mine, text, media, type, secs, created, seen FROM messages WHERE ((a=? AND b=?) OR (a=? AND b=?)) AND id<? ORDER BY id DESC LIMIT 50', me, me, u.id, u.id, me, cursor(a.before)).reverse() };
+        messages: db.all('SELECT id, a=? AS mine, text, media, type, secs, created, seen FROM messages WHERE ((a=? AND b=?) OR (a=? AND b=?)) AND gone=0 AND id<? ORDER BY id DESC LIMIT 50', me, me, u.id, u.id, me, cursor(a.before)).reverse() };
     },
     send(me, a) {
       const u = other(me, a.user); if (!areFriends(me, u.id)) fail(403, 'الرسايل بين الأصحاب بس');
@@ -356,6 +356,14 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
         db.run('INSERT INTO messages(a,b,text,media,type,secs,created) VALUES(?,?,?,?,?,?,?)', me, u.id, body, media, type, secs, now());
       });
       emit(u.id, 'message'); push(u.id, { kind: 'message', name: user(me).name, ref: me, tag: 'chat:' + me });
+    },
+
+    // Takes back my own message, for both people. A reported one stays for the admin until the report is closed.
+    deleteMessage(me, { id }) {
+      const m = db.get('SELECT * FROM messages WHERE id=? AND a=? AND gone=0', int(id), me) ?? gone();
+      if (db.get("SELECT 1 x FROM reports WHERE kind='message' AND ref=? AND done=0", m.id)) db.run('UPDATE messages SET gone=1 WHERE id=?', m.id);
+      else { db.run('DELETE FROM messages WHERE id=?', m.id); drop(m.media); }
+      emit(m.b, 'message');
     },
 
     // ---- calls (friends only): passes set-up messages between the two phones ----
@@ -401,10 +409,11 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       const kind = oneOf(a.kind, ['post', 'comment', 'user', 'message']), ref = int(a.ref);
       if (kind === 'post') post(me, ref);
       else if (kind === 'user') other(me, ref);
-      else if (kind === 'message') db.get('SELECT 1 x FROM messages WHERE id=? AND b=?', ref, me) ?? gone(); // only the person who received it
+      else if (kind === 'message') db.get('SELECT 1 x FROM messages WHERE id=? AND b=? AND gone=0', ref, me) ?? gone(); // only the person who received it
       else post(me, (db.get('SELECT post FROM comments WHERE id=?', ref) ?? gone()).post);
-      if (!db.get('SELECT 1 x FROM reports WHERE user=? AND kind=? AND ref=? AND done=0', me, kind, ref))
-        db.run('INSERT INTO reports(user,kind,ref,reason,created) VALUES(?,?,?,?,?)', me, kind, ref, text(a.reason, 300, 'السبب', false), now());
+      if (db.get('SELECT 1 x FROM reports WHERE user=? AND kind=? AND ref=? AND done=0', me, kind, ref)) return;
+      db.run('INSERT INTO reports(user,kind,ref,reason,created) VALUES(?,?,?,?,?)', me, kind, ref, text(a.reason, 300, 'السبب', false), now());
+      for (const x of db.all('SELECT id FROM users WHERE admin=1 AND banned=0')) note(x.id, me, 'report');
     },
     // The app says that it is open on the screen. Only the day is kept.
     visit(me) { db.run('INSERT OR IGNORE INTO visits(day,user) VALUES(?,?)', dayOf(now()), me); },
@@ -445,14 +454,18 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
         else stop(r.ref);
       }
       db.run('UPDATE reports SET done=1 WHERE kind=? AND ref=?', r.kind, r.ref);
+      const taken = r.kind === 'message' && db.get('SELECT id, media FROM messages WHERE id=? AND gone=1', r.ref);
+      if (taken) { db.run('DELETE FROM messages WHERE id=?', taken.id); drop(taken.media); }
     },
+    stopped(me) { if (!user(me).admin) fail(403, 'للمشرفين بس'); return db.all(`SELECT ${U} FROM users u WHERE u.banned=1 ORDER BY u.name`); },
+    restore(me, a) { if (!user(me).admin) fail(403, 'للمشرفين بس'); db.run('UPDATE users SET banned=0 WHERE id=?', int(a.user)); },
   };
 
   return {
     // A file sent in a private chat opens for its two people only, and for an admin while a report about that message is open.
     mayOpen(me, id) {
-      const m = db.get('SELECT id, a, b FROM messages WHERE media=?', id);
-      return !m || m.a === me || m.b === me || !!(user(me)?.admin && db.get("SELECT 1 x FROM reports WHERE kind='message' AND ref=? AND done=0", m.id));
+      const m = db.get('SELECT id, a, b, gone FROM messages WHERE media=?', id);
+      return !m || (!m.gone && (m.a === me || m.b === me)) || !!(user(me)?.admin && db.get("SELECT 1 x FROM reports WHERE kind='message' AND ref=? AND done=0", m.id));
     },
     call(name, me, args) {
       if (!Object.hasOwn(actions, name)) fail(404, 'طلب غير معروف');

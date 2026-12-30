@@ -155,28 +155,28 @@ const screens = {
   },
   async chat({ id }) {
     const c = await call('chat', { user: id });
-    return { title: c.user.name, left: av(c.user), titleTo: id, bottom: true, right: c.canSend && !backend.demo ? `<button class="ico" data-a="ring" data-id="${id}" aria-label="مكالمة صوتية">${icon('phone')}</button><button class="ico" data-a="ring" data-id="${id}" data-video="1" aria-label="مكالمة فيديو">${icon('video')}</button>` : '', after: () => { peers.set(id, c.user); }, html: `<div class="msgs">${c.messages.length ? c.messages.map((m) => `<div class="msg ${m.mine ? 'me' : ''}">${bubble(m)}<small>${Date.now() - m.created > 86400000 ? ago(m.created) + '، ' : ''}${clock(m.created)}${m.mine && m.seen ? '، اتشافت' : ''}${m.mine || backend.demo ? '' : `<button class="flag" data-a="reportMessage" data-id="${m.id}" aria-label="بلاغ عن الرسالة">${icon('more')}</button>`}</small></div>`).join('') : '<p class="empty">ابدأ المحادثة برسالة.</p>'}</div>`,
+    return { title: c.user.name, left: av(c.user), titleTo: id, bottom: true, right: c.canSend && !backend.demo ? `<button class="ico" data-a="ring" data-id="${id}" aria-label="مكالمة صوتية">${icon('phone')}</button><button class="ico" data-a="ring" data-id="${id}" data-video="1" aria-label="مكالمة فيديو">${icon('video')}</button>` : '', after: () => { peers.set(id, c.user); }, html: `<div class="msgs">${c.messages.length ? c.messages.map((m) => `<div class="msg ${m.mine ? 'me' : ''}">${bubble(m)}<small>${Date.now() - m.created > 86400000 ? ago(m.created) + '، ' : ''}${clock(m.created)}${m.mine && m.seen ? '، اتشافت' : ''}${backend.demo ? '' : `<button class="flag" data-a="messageMenu" data-id="${m.id}" ${m.mine ? 'data-mine="1"' : ''} aria-label="خيارات الرسالة">${icon('more')}</button>`}</small></div>`).join('') : '<p class="empty">ابدأ المحادثة برسالة.</p>'}</div>`,
       bar: c.canSend ? `<form class="send chatbar" data-f="message" data-id="${id}">${backend.demo ? '' : `<label class="ico" title="صورة">${icon('photo')}<input type="file" accept="image/*" data-chatpic aria-label="ابعت صورة"></label>`}<input name="text" id="msg" maxlength="2000" autocomplete="off" placeholder="اكتب رسالة" aria-label="رسالة">${backend.demo ? '' : `<button type="button" class="btn mic" data-a="record" data-id="${id}" aria-label="رسالة صوتية">${icon('mic')}</button>`}<button class="btn go" aria-label="إرسال">${icon('send')}</button></form>` : '<p class="mute" style="text-align:center">الرسايل بين الأصحاب بس.</p>' };
   },
   async profile({ id }) {
     const u = await call('profile', { id: id ?? me.id });
     return { root: !id, title: u.mine ? 'حسابي' : u.name, right: u.mine ? `<button class="ico" data-a="settings" aria-label="الإعدادات">${icon('gear')}</button>` : `<button class="ico" data-a="userMenu" data-id="${u.id}" aria-label="خيارات">${icon('more')}</button>`,
       html: `<div class="hero">${av(u, 'big')}<h1>${esc(u.name)}</h1><bdi class="mute">@${esc(u.username)}</bdi>${u.bio ? `<p class="text">${esc(u.bio)}</p>` : ''}
-        <div class="row">${u.mine ? `<button class="btn" data-a="editProfile">تعديل الحساب</button><button class="btn soft" data-a="friends">أصحابي ${num(u.friends)}</button>` : `${relation(u)}${u.relation === 'friend' ? `<button class="btn" data-a="chat" data-id="${u.id}">رسالة</button>` : ''}`}</div></div>
+        <div class="row">${u.mine ? `<button class="btn" data-a="editProfile">تعديل الحساب</button><button class="btn soft" data-a="friends">أصحابي ${num(u.friends)}</button>${backend.demo ? '' : '<button class="btn soft" data-a="invite">ادعي أصحابك</button>'}` : `${relation(u)}${u.relation === 'friend' ? `<button class="btn" data-a="chat" data-id="${u.id}">رسالة</button>` : ''}`}</div></div>
       <div class="list">${u.relation === 'friend' ? `<label class="card">${esc(u.name)} في دايرة<select data-circle="${u.id}">${Object.entries({ '': 'من غير دايرة', ...CIRCLES }).map(([k, v]) => `<option value="${k}" ${u.circle === k ? 'selected' : ''}>${v}</option>`).join('')}</select><span class="mute">الدايرة بتحدد مين يشوف منشوراتك، والاختيار ده مش بيظهر لحد غيرك.</span></label>` : ''}
       <div class="col" id="posts">${posts(u.posts, u.mine ? 'لسه منشرتش حاجة.' : 'مفيش منشورات متاحة ليك.')}</div></div>` };
   },
   async friends() {
     const [req, list] = await Promise.all([call('requests'), call('friends')]);
-    return { title: 'أصحابي', right: `<button class="ico" data-a="search" aria-label="بحث عن ناس">${icon('search')}</button>`, html: `<div class="list">${req.length ? `<h2>طلبات صداقة</h2>${req.map((u) => person(u, relation({ ...u, relation: 'got' }))).join('')}<h2>أصحابي</h2>` : ''}
+    return { title: 'أصحابي', right: `<button class="ico" data-a="search" aria-label="بحث عن ناس">${icon('search')}</button>`, html: `<div class="list">${backend.demo ? '' : '<button class="btn" data-a="invite">ادعي أصحابك</button>'}${req.length ? `<h2>طلبات صداقة</h2>${req.map((u) => person(u, relation({ ...u, relation: 'got' }))).join('')}<h2>أصحابي</h2>` : ''}
       ${list.length ? list.map((u) => person(u, `${u.circle ? `<span class="mute">${CIRCLES[u.circle]}</span>` : ''}<button class="btn" data-a="chat" data-id="${u.id}">رسالة</button>`)).join('') : '<p class="empty">لسه مضفتش أصحاب. دوّر عليهم من علامة البحث.</p>'}</div>` };
   },
   async search() { return { title: 'دوّر على ناس', html: `<div class="list">${searchBox('', 'الاسم أو اسم المستخدم')}<div class="col" id="results">${await results.search('')}</div></div>` }; },
   async post({ id }) { return { title: 'المنشور', html: `<div class="list">${posts([await call('post', { id })], '')}</div>`, after: () => H.comments($('[data-a=comments]')) }; },
   async notes() {
     const list = await call('notes'); me.notes = 0;
-    const say = { like: 'تفاعل مع منشورك', comment: 'علّق على منشورك', reply: 'رد على تعليقك', friendAsk: 'بعتلك طلب صداقة', friendOk: 'قبل طلب الصداقة', joinAsk: 'عايز ينضم لجروب', joinOk: 'قبل انضمامك لجروب', missed: 'اتصل بيك ومردتش' };
-    return { title: 'الإشعارات', html: list.length ? list.map((n) => `<button class="chatrow ${n.seen ? '' : 'new'}" data-a="${n.kind.startsWith('join') ? 'space' : n.kind.startsWith('friend') ? 'profile' : n.kind === 'missed' ? 'chat' : 'post'}" data-id="${n.ref}">${av(n, '', n.actor)}<span class="grow"><b>${esc(n.name)}</b> ${say[n.kind]}${n.spaceName ? ' ' + esc(n.spaceName) : ''}<br><span class="mute">${ago(n.created)}</span></span></button>`).join('') : '<p class="empty">مفيش إشعارات جديدة.</p>' };
+    const say = { like: 'تفاعل مع منشورك', comment: 'علّق على منشورك', reply: 'رد على تعليقك', friendAsk: 'بعتلك طلب صداقة', friendOk: 'قبل طلب الصداقة', joinAsk: 'عايز ينضم لجروب', joinOk: 'قبل انضمامك لجروب', missed: 'اتصل بيك ومردتش', report: 'بعت بلاغ محتاج مراجعتك' };
+    return { title: 'الإشعارات', html: list.length ? list.map((n) => `<button class="chatrow ${n.seen ? '' : 'new'}" data-a="${n.kind.startsWith('join') ? 'space' : n.kind.startsWith('friend') ? 'profile' : n.kind === 'missed' ? 'chat' : n.kind === 'report' ? 'reports' : 'post'}" data-id="${n.ref}">${av(n, '', n.actor)}<span class="grow"><b>${esc(n.name)}</b> ${say[n.kind]}${n.spaceName ? ' ' + esc(n.spaceName) : ''}<br><span class="mute">${ago(n.created)}</span></span></button>`).join('') : '<p class="empty">مفيش إشعارات جديدة.</p>' };
   },
   async settings() {
     const [blocked, acc] = await Promise.all([call('blockedList'), backend.demo ? null : call('account')]);
@@ -204,9 +204,9 @@ const screens = {
       <p class="mute">أعداد بس. مش بيظهر هنا مين عمل إيه ولا كلام الناس.</p></div>` };
   },
   async reports() {
-    const list = await call('reports'), kinds = { post: 'منشور', comment: 'تعليق', user: 'حساب', message: 'رسالة خاصة من' };
+    const [list, stopped] = await Promise.all([call('reports'), call('stopped')]), kinds = { post: 'منشور', comment: 'تعليق', user: 'حساب', message: 'رسالة خاصة من' };
     return { title: 'البلاغات', html: `<div class="list">${list.map((r) => `<div class="card col"><div><b>${kinds[r.kind]} ${esc(r.target?.name ?? 'اتحذف')}</b><p class="mute">بلاغ من ${esc(r.reporter)}، ${ago(r.created)}</p></div>${r.kind === 'message' ? (r.target ? `<div class="msg" style="background:var(--bg);align-self:stretch;max-width:100%">${bubble(r.target)}</div>` : '') : r.target?.text ? `<p class="text">${esc(r.target.text)}</p>` : ''}${r.kind !== 'message' && r.target?.media ? (r.target.type === 'reel' ? `<video controls playsinline src="${esc(backend.media(r.target.media))}" style="max-height:240px"></video>` : `<img src="${esc(backend.media(r.target.media))}" alt="المحتوى المبلغ عنه" style="max-width:100%;max-height:240px;object-fit:contain">`) : ''}${r.reason ? `<p>السبب: ${esc(r.reason)}</p>` : ''}
-      <div class="row"><button class="btn bad grow" data-a="resolve" data-id="${r.id}" data-remove="1">${r.kind === 'user' ? 'إيقاف الحساب' : 'حذف'}</button><button class="btn soft grow" data-a="resolve" data-id="${r.id}">تجاهل</button></div>${r.kind === 'message' && r.target ? `<button class="btn soft" data-a="resolve" data-id="${r.id}" data-stop="1">إيقاف حساب المرسل</button>` : ''}</div>`).join('') || '<p class="empty">مفيش بلاغات مفتوحة.</p>'}</div>` };
+      <div class="row"><button class="btn bad grow" data-a="resolve" data-id="${r.id}" data-remove="1">${r.kind === 'user' ? 'إيقاف الحساب' : 'حذف'}</button><button class="btn soft grow" data-a="resolve" data-id="${r.id}">تجاهل</button></div>${r.kind === 'message' && r.target ? `<button class="btn soft" data-a="resolve" data-id="${r.id}" data-stop="1">إيقاف حساب المرسل</button>` : ''}</div>`).join('') || '<p class="empty">مفيش بلاغات مفتوحة.</p>'}${stopped.length ? `<h2>حسابات موقوفة</h2>${stopped.map((u) => `<div class="card row">${av(u)}<span class="grow"><b class="who">${esc(u.name)}</b><br><bdi class="mute">@${esc(u.username)}</bdi></span><button class="btn soft" data-a="restore" data-id="${u.id}">رجّعه</button></div>`).join('')}` : ''}</div>` };
   },
 };
 const joinLabel = (s) => s.kind === 'page' ? (s.status ? 'متابَعة' : 'متابعة') : s.status === 'ok' ? 'عضو' : s.status ? 'الطلب اتبعت' : 'انضم';
@@ -477,7 +477,21 @@ const H = {
   },
   story: (_, id) => openStory(id),
   ring: (el, id) => (hush(), calls.start(peers.get(id), !!el.dataset.video)),
-  async reportMessage(_, id) { if (await menu([['report', 'بلاغ عن الرسالة']])) await report('message', id); },
+  async messageMenu(el, id) {
+    const k = await menu([el.dataset.mine ? ['del', 'حذف الرسالة'] : ['report', 'بلاغ عن الرسالة']]);
+    if (k === 'report') await report('message', id);
+    if (k === 'del' && await ask('تحذف الرسالة؟ هتتمسح من عندك ومن عند صاحبك.', 'حذف')) { await call('deleteMessage', { id }); await reload(); }
+  },
+  async restore(_, id) { if (await ask('ترجّع الحساب؟ صاحبه هيقدر يدخل تاني.', 'رجّعه')) { await call('restore', { user: id }); toast('الحساب رجع'); await reload(); } },
+  invite() {
+    const link = location.origin + '/app', words = `تعالى نتكلم على نور لايت 💡\nاسم المستخدم بتاعي: ${me.username}\nنزّله من هنا: ${link}`;
+    const d = modal(`<div class="col"><h2>ادعي أصحابك</h2><p class="text card" style="background:var(--bg)">${esc(words)}</p><a class="btn" href="https://wa.me/?text=${encodeURIComponent(words)}" target="_blank" rel="noopener">ابعت على واتساب</a><button class="btn soft" data-i="copy">نسخ الدعوة</button>${navigator.share ? '<button class="btn soft" data-i="share">تطبيق تاني</button>' : ''}<form method="dialog"><button class="btn soft wide">إغلاق</button></form></div>`);
+    d.addEventListener('click', (e) => {
+      const k = e.target.closest('[data-i]')?.dataset.i; if (!k) return;
+      if (k === 'share') return void navigator.share({ text: words }).catch(() => {});
+      navigator.clipboard.writeText(words).then(() => toast('الدعوة اتنسخت'), () => { getSelection().selectAllChildren($('.text', d)); toast('اضغط نسخ من القايمة'); });
+    });
+  },
   record: (_, id) => recordVoice(id),
   async voice(_, id) { if (playing === id && !player.paused) return hush(); if (playing !== id) { player.src = backend.media(id); playing = id; } try { await player.play(); } catch (e) { if (e.name !== 'AbortError') { playing = null; showPlayer(); throw new Error('مقدرناش نشغّل التسجيل'); } } },
   zoom(_, id) { modal(`<img src="${esc(backend.media(id))}" alt="صورة في المحادثة"><form method="dialog"><button class="btn wide">إغلاق</button></form>`, 'zoom'); },

@@ -289,6 +289,21 @@ test('a reported message shows the admin that message only', async () => {
   await q.do('report', { kind: 'message', ref: first.id }); await boss.do('resolve', { id: (await boss.do('reports')).find((x) => x.kind === 'message').id, stop: true }); await p.no(401, 'me');
 });
 
+test('taking back a message, and a stopped account coming back', async () => {
+  const p = await join('dd1'), q = await join('dd2'); await befriend(p, q); const get = async (who, id) => (await fetch(base + 'media/' + id, { headers: { cookie: who.cookie } })).status;
+  const pic = (await p.raw('upload', PNG)).data.id, pic2 = (await p.raw('upload', PNG)).data.id;
+  await p.do('send', { user: q.id, text: 'one' }); await p.do('send', { user: q.id, type: 'image', media: pic }); await p.do('send', { user: q.id, type: 'image', media: pic2 });
+  const [m1, m2, m3] = (await p.do('chat', { user: q.id })).messages; await q.no(404, 'deleteMessage', { id: m2.id });
+  await p.do('deleteMessage', { id: m2.id }); assert.equal(await get(q, pic), 404); assert.equal((await q.do('me')).chats, 1);
+  await q.do('report', { kind: 'message', ref: m3.id }); assert.ok((await boss.do('notes')).some((n) => n.kind === 'report' && n.actor === q.id));
+  await p.do('deleteMessage', { id: m3.id }); assert.deepEqual((await q.do('chat', { user: p.id })).messages.map((m) => m.id), [m1.id]); assert.equal((await q.do('chats'))[0].text, 'one');
+  assert.deepEqual([await get(p, pic2), await get(q, pic2), await get(boss, pic2)], [404, 404, 200]); // the evidence waits for the admin
+  const r = (await boss.do('reports')).find((x) => x.kind === 'message' && x.ref === m3.id); assert.ok(r.target); await boss.do('resolve', { id: r.id }); assert.equal(await get(boss, pic2), 404);
+  await q.do('report', { kind: 'user', ref: p.id }); await boss.do('resolve', { id: (await boss.do('reports')).find((x) => x.kind === 'user' && x.ref === p.id).id, remove: true }); await p.no(401, 'me');
+  await q.no(403, 'stopped'); await q.no(403, 'restore', { user: p.id }); assert.ok((await boss.do('stopped')).some((u) => u.id === p.id)); await boss.do('restore', { user: p.id });
+  await p.do('login', { username: 'dd1', password: 'password-1' }); assert.equal((await p.do('me')).id, p.id);
+});
+
 test('numbers for the admin', async () => {
   const p = await join('ss1'); await p.no(403, 'stats'); const s0 = await boss.do('stats');
   await p.do('visit'); await p.do('visit'); await p.do('createPost', { text: 'x', audience: 'friends' }); const s = await boss.do('stats');

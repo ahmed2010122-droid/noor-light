@@ -45,6 +45,7 @@ public class Notices extends FirebaseMessagingService {
       case "friendOk": text = "قبل طلب الصداقة"; page = "profile"; break;
       case "joinAsk": text = "عايز ينضم لجروب عندك"; page = "space"; break;
       case "joinOk": text = "قبل انضمامك لجروب"; page = "space"; break;
+      case "report": text = "بعت بلاغ جديد"; break;
       default: text = "عندك إشعار جديد";
     }
     long id = 0; try { id = Long.parseLong(String.valueOf(d.get("ref"))); } catch (NumberFormatException e) { page = null; }
