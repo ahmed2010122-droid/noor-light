@@ -2,11 +2,20 @@
 // Google only carries who did what ("Sara sent you a message"), never the text of a message.
 import crypto from 'node:crypto';
 
+// Reads the key even if copying on a phone lost the outer braces or broke its lines. Says what is wrong without repeating any of it.
+export function readKey(text) {
+  let t = text.trim(); if (!/[{":]/.test(t) && !t.includes('-----')) { const d = Buffer.from(t, 'base64').toString(); if (d.includes('private_key')) t = d; }
+  if (/mobilesdk_app_id|project_info/.test(t)) throw new Error('ده ملف google-services. المطلوب ملف تاني من Firebase، من زرار Generate new private key');
+  const email = /[\w.-]+@([\w-]+)\.iam\.gserviceaccount\.com/.exec(t), begin = t.search(/BEGIN (RSA )?PRIVATE KEY/), end = t.search(/END (RSA )?PRIVATE KEY/);
+  if (begin < 0 && !email) throw new Error(t.length < 200 ? 'النص المحطوط قصير، ومش محتوى ملف المفتاح' : 'النص المحطوط مش محتوى ملف المفتاح');
+  if (begin < 0 || end < begin || !email) throw new Error('المفتاح ناقص. لازم يتنسخ الملف كله من أول { لآخر }');
+  const body = t.slice(begin, end).replace(/^BEGIN (RSA )?PRIVATE KEY/, '').replace(/\\+[nr]/g, '').replace(/[^A-Za-z0-9+/=]/g, ''), kind = /BEGIN RSA/.test(t) ? 'RSA PRIVATE KEY' : 'PRIVATE KEY';
+  let secret; try { secret = crypto.createPrivateKey(`-----BEGIN ${kind}-----\n${body.match(/.{1,64}/g).join('\n')}\n-----END ${kind}-----\n`); } catch { throw new Error('المفتاح اتنسخ بس فيه حروف ناقصة أو متغيرة. انسخه تاني من الملف'); }
+  return { client_email: email[0], project_id: /"project_id"\s*:\s*"([\w-]+)"/.exec(t)?.[1] ?? email[1], secret };
+}
+
 export function openPush({ key, api }) {
-  let k = key.trim(); if (!k.startsWith('{')) k = Buffer.from(k, 'base64').toString();
-  k = JSON.parse(k);
-  if (!k.client_email || !k.private_key || !k.project_id) throw new Error('not a service-account key');
-  const secret = crypto.createPrivateKey(k.private_key.replace(/\\n/g, '\n')), b64 = (v) => Buffer.from(JSON.stringify(v)).toString('base64url');
+  const k = readKey(key), { secret } = k, b64 = (v) => Buffer.from(JSON.stringify(v)).toString('base64url');
   const tokenUrl = api ? api + '/token' : 'https://oauth2.googleapis.com/token', sendUrl = `${api || 'https://fcm.googleapis.com'}/v1/projects/${k.project_id}/messages:send`;
   let access, until = 0;
   const pass = () => {

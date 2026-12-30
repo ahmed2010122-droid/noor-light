@@ -19,7 +19,7 @@ before(async () => {
     const m = JSON.parse(b).message; pushes.push({ url: q.url, auth: q.headers.authorization, ...m });
     s.writeHead(m.token.startsWith('gone') ? 404 : 200).end('{}');
   }).listen(3976);
-  server = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_USERNAME: 'boss', TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', OWNER_NAME: '<b>x', CONTACT_EMAIL: 'a@b.c', FIREBASE_KEY: Buffer.from(JSON.stringify({ project_id: 'noor-light', client_email: 'x@y.z', private_key: keys.privateKey })).toString('base64'), FIREBASE_API: 'http://127.0.0.1:3976', APP_POSTS: '0', PUSH_TEST_MS: '20', REQUIRE_EMAIL: '0', BREVO_API_KEY: 'k', MAIL_FROM: 'from@x.com', MAIL_API: 'http://127.0.0.1:3978/' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  server = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_USERNAME: 'boss', TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', OWNER_NAME: '<b>x', CONTACT_EMAIL: 'a@b.c', FIREBASE_KEY: Buffer.from(JSON.stringify({ project_id: 'noor-light', client_email: 'x@noor-light.iam.gserviceaccount.com', private_key: keys.privateKey })).toString('base64'), FIREBASE_API: 'http://127.0.0.1:3976', APP_POSTS: '0', PUSH_TEST_MS: '20', REQUIRE_EMAIL: '0', BREVO_API_KEY: 'k', MAIL_FROM: 'from@x.com', MAIL_API: 'http://127.0.0.1:3978/' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 50; i++) { try { await fetch(base + 'health'); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   throw new Error('server did not start');
 });
@@ -345,6 +345,13 @@ test("the app's own account posts, and is never a person", async () => {
   assert.equal(core.call('people', one, {}).length, 0); assert.throws(() => core.call('befriend', one, { user: host, act: 'add' })); assert.deepEqual([core.call('stats', one).users, core.call('stats', one).posts.week], [1, 0]);
   core.call('like', one, { id: feed[0].id }); core.call('comment', one, { post: feed[0].id, text: 'hi' }); assert.equal(d.get('SELECT COUNT(*) n FROM notes').n, 0);
   core.call('report', one, { kind: 'user', ref: host }); core.call('resolve', one, { id: core.call('reports', one)[0].id, remove: true }); t += 86400000; core.cleanup(); assert.equal(count(), 8); assert.equal(core.call('feed', one, {}).length, 0);
+});
+
+test('the notification key survives copying on a phone', async () => {
+  const { readKey } = await import('./push.js'), c = await import('node:crypto'), pem = c.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const good = JSON.stringify({ type: 'service_account', project_id: 'noor-light', private_key_id: 'ab12', private_key: pem, client_email: 'firebase-adminsdk-x1@noor-light.iam.gserviceaccount.com', client_id: '1' }, null, 2), same = c.createPrivateKey(pem).export({ type: 'pkcs8', format: 'pem' });
+  for (const x of [good, good.slice(1, -1), good.replace(/\\n/g, '\n'), JSON.stringify(good), Buffer.from(good).toString('base64'), good.replace(/\n/g, ' ')]) { const k = readKey(x); assert.deepEqual([k.project_id, k.client_email, k.secret.export({ type: 'pkcs8', format: 'pem' })], ['noor-light', 'firebase-adminsdk-x1@noor-light.iam.gserviceaccount.com', same]); }
+  for (const [x, say] of [['{"project_info":{}}', /google-services/], [good.slice(0, 900), /ناقص/], ['noor-light-firebase.json', /قصير/], [good.replace(/(MII.{40}).{30}/, '$1'), /حروف/]]) assert.throws(() => readKey(x), (e) => say.test(e.message) && !e.message.includes('MII'));
 });
 
 test('news and stories by subject', async () => {
