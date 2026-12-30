@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { openKeep } from './keep.js';
+import { openVideos } from './videos.js';
 import { openPush } from './push.js';
 import { SCHEMA, AppError, createCore, cleanUsername, migrate } from './core.js';
 
@@ -75,6 +76,8 @@ function push(user, { kind, name, ref, tag }) {
 }
 const core = createCore(db, { daily: process.env.APP_POSTS !== '0', iceServers, emit, push, dropMedia: (id) => { fs.rm(path.join(UPLOADS, id), { force: true }, () => {}); keep?.dropMedia(id).catch((e) => console.error('delete:', e.message)); } });
 await keep?.attach(sqlite);
+
+const videos = openVideos({ db, api: process.env.YOUTUBE_API }), videoKey = () => db.get("SELECT value FROM config WHERE name='youtube'")?.value;
 
 // One database copy a day, kept for a week, in data/backup.
 const BACKUP = path.join(DATA, 'backup'); fs.mkdirSync(BACKUP, { recursive: true });
@@ -255,6 +258,20 @@ const auth = {
     try { await next.check(); } catch (e) { console.error(e.message); throw new AppError(400, /sign-in 4/.test(e.message) ? 'جوجل رفض المفتاح ده. اعمل مفتاح جديد من Firebase وارفعه' : 'مقدرناش نوصل لجوجل. جرّب بعد دقيقة'); }
     db.run("INSERT OR REPLACE INTO config(name,value) VALUES('firebase',?)", String(a.key)); sendPush = next; pushError = '';
   },
+  async videos(req, res, a, me) {
+    if (!me) throw new AppError(401, 'سجّل دخولك الأول'); needConfirmed(me);
+    const q = String(a.q ?? '').trim().slice(0, 100); if (q.length < 2) throw new AppError(400, 'اكتب كلمتين على الأقل');
+    const key = videoKey(); if (!key) return { state: 'off', list: [] };
+    limit('videos:' + me, 15, 600000);
+    try { return { state: 'ok', list: await videos.search(q, key) }; } catch (e) { console.error(e.message); return { state: e.kind === 'full' ? 'full' : 'down', list: [] }; }
+  },
+  async videoKey(req, res, a, me) {
+    if (!me || !db.get('SELECT admin FROM users WHERE id=?', me)?.admin) throw new AppError(403, 'ده للمشرف بس');
+    limit('videokey:' + me, 10, 600000); await confirm(me, a.password);
+    const key = String(a.key ?? '').trim(); if (!/^AIza[\w-]{30,60}$/.test(key)) throw new AppError(400, 'ده مش مفتاح يوتيوب. المفتاح بيبدأ بـ AIza');
+    try { await videos.check(key); } catch (e) { console.error(e.message); throw new AppError(400, { key: 'جوجل بيقول المفتاح غلط. انسخه تاني', off: 'لازم تضغط Enable في صفحة YouTube Data API الأول، وتستنى دقيقة', blocked: 'المفتاح متقيّد. اعمل مفتاح جديد من غير قيود تطبيقات', full: 'الحد اليومي خلص، جرّب بكرة' }[e.kind] ?? 'مقدرناش نوصل لجوجل. جرّب بعد دقيقة'); }
+    db.run("INSERT OR REPLACE INTO config(name,value) VALUES('youtube',?)", key);
+  },
   // A trial notification to my own phone, after ten seconds, so there is time to close the app.
   pushTest(req, res, a, me) {
     if (!me) throw new AppError(401, 'سجّل دخولك الأول'); limit('pushtest:' + me, 6, 600000);
@@ -341,7 +358,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data: https://i.ytimg.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
   const url = new URL(req.url, 'http://x').pathname;
   const json = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
   try {
@@ -372,6 +389,7 @@ const server = http.createServer(async (req, res) => {
       try { out = core.call(name, me, args); } catch (e) { if (name === 'signal' && args.t === 'offer') callAnswered(args.user, args.id); throw e; } // nobody was reached, so nothing waits
       if (name === 'signal' && ['answer', 'busy', 'reject'].includes(args.t)) callAnswered(me, args.id);
       if (name === 'stats') out.push = { set: pushKeys().length > 0, on: !!sendPush, phones: db.get('SELECT COUNT(DISTINCT user) n FROM devices').n, error: pushError };
+      if (name === 'stats') out.videos = !!videoKey();
       if (name === 'stats' && keep) out.space = { used: await keep.used(), limit: keep.limit };
       if (name === 'me' && MAIL) out.mail = isPending(me) ? 'must' : contactOf(me).confirmed ? '' : 'add';
       return json(200, out);

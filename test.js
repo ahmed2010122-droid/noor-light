@@ -12,6 +12,7 @@ import path from 'node:path';
 const PORT = 3977, base = `http://127.0.0.1:${PORT}/`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'noor-'));
 let server; const mails = []; let mailer, google; const pushes = [];
 const keys = crypto.generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
+let tube; const tubeAsked = [];
 before(async () => {
   mailer = http.createServer(async (q, s) => { let t = ''; for await (const c of q) t += c; mails.push({ key: q.headers['api-key'], ...JSON.parse(t) }); s.writeHead(201).end('{}'); }).listen(3978);
   google = http.createServer(async (q, s) => { // stands in for Google
@@ -20,11 +21,15 @@ before(async () => {
     const m = JSON.parse(b).message; pushes.push({ url: q.url, auth: q.headers.authorization, ...m });
     s.writeHead(m.token.startsWith('gone') ? 404 : 200).end('{}');
   }).listen(3976);
-  server = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_USERNAME: 'boss', TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', OWNER_NAME: '<b>x', CONTACT_EMAIL: 'a@b.c', FIREBASE_KEY: Buffer.from(JSON.stringify({ project_id: 'noor-light', client_email: 'x@noor-light.iam.gserviceaccount.com', private_key: keys.privateKey })).toString('base64'), FIREBASE_API: 'http://127.0.0.1:3976', APP_POSTS: '0', PUSH_TEST_MS: '20', REQUIRE_EMAIL: '0', BREVO_API_KEY: 'k', MAIL_FROM: 'from@x.com', MAIL_API: 'http://127.0.0.1:3978/' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  tube = http.createServer((q, s) => { // stands in for YouTube
+    tubeAsked.push(q.url); if (q.headers['x-goog-api-key'] !== 'AIza' + 'k'.repeat(35)) return s.writeHead(400).end('{"error":{"message":"API key not valid"}}'); if (q.url.includes('q=quota')) return s.writeHead(403).end('{"error":{"message":"quotaExceeded"}}');
+    s.writeHead(200).end(JSON.stringify({ items: [{ id: { videoId: 'abcdefghijk' }, snippet: { title: 'A &amp; <b>B', channelTitle: 'C', publishedAt: '2026-01-01T00:00:00Z' } }, { id: { videoId: 'bad"id' }, snippet: { title: 'x', channelTitle: 'y' } }] }));
+  }).listen(3975);
+  server = spawn(process.execPath, ['server.js'], { cwd: import.meta.dirname, env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_USERNAME: 'boss', TRUST_PROXY: '1', IP_HEADER: 'cf-connecting-ip', OWNER_NAME: '<b>x', CONTACT_EMAIL: 'a@b.c', FIREBASE_KEY: Buffer.from(JSON.stringify({ project_id: 'noor-light', client_email: 'x@noor-light.iam.gserviceaccount.com', private_key: keys.privateKey })).toString('base64'), FIREBASE_API: 'http://127.0.0.1:3976', YOUTUBE_API: 'http://127.0.0.1:3975', APP_POSTS: '0', PUSH_TEST_MS: '20', REQUIRE_EMAIL: '0', BREVO_API_KEY: 'k', MAIL_FROM: 'from@x.com', MAIL_API: 'http://127.0.0.1:3978/' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 50; i++) { try { await fetch(base + 'health'); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   throw new Error('server did not start');
 });
-after(() => { mailer.close(); google.close(); server.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+after(() => { mailer.close(); google.close(); tube.close(); server.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 class Person {
   async raw(name, body, headers = {}) {
@@ -41,6 +46,7 @@ const befriend = async (a, b) => { await a.do('befriend', { user: b.id, act: 'ad
 const sees = async (p, id) => { try { await p.do('post', { id }); return true; } catch (e) { assert.equal(e.status, 404); return false; } };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 let a, b, c, boss;
+
 
 test('the pages have no syntax errors', () => { for (const f of ['app.js', 'calls.js', 'backend.js', 'more.js', 'stories.js']) assert.equal(spawnSync(process.execPath, ['--check', path.join(import.meta.dirname, 'public', f)]).status, 0, f); });
 
@@ -366,6 +372,13 @@ test('videos play inside the app, from YouTube only', async () => {
   assert.match((await fetch(base)).headers.get('content-security-policy'), /frame-src https:\/\/www\.youtube-nocookie\.com;/);
   const s = readFileSync('public/more.js', 'utf8'), ids = [...s.matchAll(/'(UC[^']+)'/g)].map((m) => m[1]); assert.ok(ids.length > 5); for (const i of ids) assert.match(i, /^UC[\w-]{22}$/); assert.ok(!s.includes('shorouknews'));
   const { FILMS } = await import('./public/stories.js'); assert.equal(FILMS.length, 12);
+});
+
+test('searching for videos', async () => {
+  const p = await join('vv1'), key = 'AIza' + 'k'.repeat(35), password = 'password-1'; assert.equal((await p.do('videos', { q: 'adel' })).state, 'off'); await p.no(403, 'videoKey', { key, password }); await boss.no(400, 'videoKey', { key: 'x', password }); await boss.no(400, 'videoKey', { key: 'AIza' + 'z'.repeat(35), password }); await boss.do('videoKey', { key, password });
+  tubeAsked.length = 0; const r = await p.do('videos', { q: 'عادل إمام' }); assert.deepEqual(r.list, [{ id: 'abcdefghijk', title: 'A & <b>B', channel: 'C', at: Date.UTC(2026, 0, 1) }]);
+  await boss.do('videos', { q: ' عادل  امام ' }); assert.equal(tubeAsked.length, 1); assert.ok(tubeAsked[0].includes('safeSearch=strict') && tubeAsked[0].includes('videoEmbeddable=true') && !tubeAsked[0].includes('AIza'));
+  assert.equal((await p.do('videos', { q: 'quota' })).state, 'full'); await p.no(400, 'videos', { q: 'a' }); assert.ok(!JSON.stringify(await boss.do('stats')).includes('AIza'));
 });
 
 test('news and stories by subject', async () => {

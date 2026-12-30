@@ -174,7 +174,7 @@ const screens = {
     return { title: 'أصحابي', right: `<button class="ico" data-a="search" aria-label="بحث عن ناس">${icon('search')}</button>`, html: `<div class="list">${backend.demo ? '' : '<button class="btn" data-a="invite">ادعي أصحابك</button>'}${req.length ? `<h2>طلبات صداقة</h2>${req.map((u) => person(u, relation({ ...u, relation: 'got' }))).join('')}` : ''}${sent.length ? `<h2>طلبات بعتها</h2>${sent.map((u) => person(u, relation({ ...u, relation: 'sent' }))).join('')}` : ''}${req.length || sent.length ? '<h2>أصحابي</h2>' : ''}
       ${list.length ? list.map((u) => person(u, `${u.circle ? `<span class="mute">${CIRCLES[u.circle]}</span>` : ''}<button class="btn" data-a="chat" data-id="${u.id}">رسالة</button>`)).join('') : '<p class="empty">لسه مضفتش أصحاب. دوّر عليهم من علامة البحث.</p>'}</div>` };
   },
-  async search() { return { title: 'دوّر على ناس', html: `<div class="list">${searchBox('', 'الاسم أو اسم المستخدم')}<div class="col" id="results">${await results.search('')}</div></div>` }; },
+  async search() { return { title: 'بحث', html: `<div class="list"><form class="row" data-f="find"><span class="grow">${searchBox(memo.look ?? '', 'اكتب أي حاجة')}</span><button class="btn">بحث</button></form><div class="col" id="results">${await results.search(memo.look ?? '')}</div></div>` }; },
   async post({ id }) { return { title: 'المنشور', html: `<div class="list">${posts([await call('post', { id })], '')}</div>`, after: () => H.comments($('[data-a=comments]')) }; },
   async notes() {
     const list = await call('notes'); me.notes = 0;
@@ -206,7 +206,7 @@ const screens = {
       <div class="card col"><p class="row"><span class="grow">كل الحسابات</span><b>${num(s.users)}</b></p>${s.waiting ? `<p class="row"><span class="grow">سجّلوا ولسه مأكدوش الإيميل</span><b>${num(s.waiting)}</b></p>` : ''}
       ${s.push ? `<p class="row"><span class="grow">إشعارات الجوال</span><b>${s.push.on ? 'شغالة' : s.push.set ? 'المفتاح مش مظبوط' : 'المفتاح مش موجود'}</b></p><p class="row"><span class="grow">ناس جوالها مسجل للإشعارات</span><b>${num(s.push.phones)}</b></p>${s.push.error ? `<p class="mute" dir="auto" style="overflow-wrap:anywhere">${esc(s.push.error)}</p>` : ''}` : ''}
       ${s.space ? `<p class="row"><span class="grow">مساحة الصور والفيديوهات</span><b>${mb(s.space.used)} من ${mb(s.space.limit)} ميجا</b></p>` : ''}</div>
-      ${s.push ? `<form class="card col" data-f="pushKey"><h2>${s.push.on ? 'تغيير مفتاح الإشعارات' : 'شغّل الإشعارات والرنة'}</h2><p class="mute">اختار ملف المفتاح اللي نزل من Firebase (اسمه بينتهي بـ json). الملف سري: متبعتوش لحد.</p><label>ملف المفتاح<input name="file" type="file" required></label><label>كلمة السر بتاعتك في نور لايت<input name="password" type="password" dir="ltr" autocomplete="current-password" required></label><button class="btn">ارفع المفتاح</button></form>` : ''}
+      ${s.push ? `<form class="card col" data-f="pushKey"><h2>${s.push.on ? 'تغيير مفتاح الإشعارات' : 'شغّل الإشعارات والرنة'}</h2><p class="mute">اختار ملف المفتاح اللي نزل من Firebase (اسمه بينتهي بـ json). الملف سري: متبعتوش لحد.</p><label>ملف المفتاح<input name="file" type="file" required></label><label>كلمة السر بتاعتك في نور لايت<input name="password" type="password" dir="ltr" autocomplete="current-password" required></label><button class="btn">ارفع المفتاح</button></form>` : ''}${s.videos == null ? '' : `<form class="card col" data-f="videoKey"><h2>${s.videos ? 'بحث الفيديوهات شغال ✓' : 'شغّل بحث الفيديوهات'}</h2><p class="mute">${s.videos ? 'لو عايز تغيّر المفتاح، الصق الجديد هنا.' : 'الصق مفتاح YouTube Data API، وهو بيبدأ بـ AIza. المفتاح سري: متبعتوش لحد.'}</p><label>المفتاح<input name="key" type="password" dir="ltr" autocomplete="off" maxlength="100" required></label><label>كلمة السر بتاعتك في نور لايت<input name="password" type="password" dir="ltr" autocomplete="current-password" required></label><button class="btn">حفظ المفتاح</button></form>`}
       <p class="mute">أعداد بس. مش بيظهر هنا مين عمل إيه ولا كلام الناس.</p></div>` };
   },
   async reports() {
@@ -227,7 +227,15 @@ const results = {
       + `<h2>منشورات للكل</h2><div class="tabs"><button data-a="sort" data-id="new" aria-pressed="${memo.sort === 'new'}">الأحدث</button><button data-a="sort" data-id="top" aria-pressed="${memo.sort === 'top'}">الأكثر تفاعلًا</button></div>`
       + posts(list, find ? 'مفيش منشورات بالكلمة دي.' : memo.sort === 'top' ? 'مفيش منشورات عامة الأسبوع ده.' : 'لسه مفيش منشورات عامة. لما حد ينشر لـ«كل الناس»، المنشور هيظهر هنا.', memo.sort === 'new');
   },
-  search: async (q) => (await call('people', { q })).map((u) => person(u, relation({ ...u, relation: u.sent === 'ok' ? 'friend' : u.sent ? 'sent' : u.got ? 'got' : 'none' }))).join('') || '<p class="empty">مفيش حد بالاسم ده.</p>',
+  // Everything in one place. Videos are asked for only when the search button is pressed, because the daily allowance is shared.
+  async search(q) {
+    memo.look = q; const find = q.trim(), people = async () => (await call('people', { q })).map((u) => person(u, relation({ ...u, relation: u.sent === 'ok' ? 'friend' : u.sent ? 'sent' : u.got ? 'got' : 'none' })));
+    if (!find) return (backend.demo ? '' : `<div class="picks">${['عادل إمام', 'أهداف الأهلي', 'أهداف الزمالك', 'محمد صلاح', 'أفلام كوميدي', 'أغاني زمان'].map((w) => `<button data-a="look" data-q="${w}">${w}</button>`).join('')}</div>`) + `<h2>ناس ممكن تعرفهم</h2>${(await people()).slice(0, 8).join('') || '<p class="mute">لسه مفيش ناس جديدة.</p>'}`;
+    const part = (title, cards) => cards.length ? `<h2>${title}</h2>${cards.join('')}` : '', demo = backend.demo;
+    const [who, groups, pages, items, list] = await Promise.all([people(), call('spaces', { kind: 'group', q }), call('spaces', { kind: 'page', q }), demo ? [] : call('items', { q }), call('browse', { q, sort: 'new' })]);
+    const rest = part('ناس', who.slice(0, 6)) + (demo ? '' : more.found(find)) + part('جروبات وصفحات', [...groups, ...pages].slice(0, 6).map((s) => `<button class="card row" data-a="space" data-id="${s.id}" style="text-align:start">${av(s)}<b class="who grow">${esc(s.name)}</b></button>`)) + part('بيع وشراء', items.slice(0, 6).map((i) => `<button class="card" data-a="item" data-id="${i.id}" style="text-align:start"><b>${esc(i.title)}</b><br><span class="mute">${esc(i.city)}</span></button>`)) + (list.length ? '<h2>منشورات</h2>' + posts(list, '', false) : '');
+    return (demo ? '' : more.videos(find)) + (rest || (memo.vids?.q === find && memo.vids.list.length ? '' : `<p class="empty">مفيش في التطبيق حاجة بالكلمة دي${demo ? '' : '. اضغط «بحث» عشان نجيب فيديوهات'}.</p>`));
+  },
 };
 
 // ---- photos and voice in chat ----
@@ -302,7 +310,7 @@ async function draw({ keep = false, scroll, end = false } = {}) {
   const atEnd = main && main.scrollHeight - main.scrollTop - main.clientHeight < 80;
   app.innerHTML = `${demoBar()}<header id="top">${v.root ? '' : `<button class="ico" data-a="back" aria-label="رجوع">${icon('back')}</button>`}${v.brand ? LOGO : v.left ?? ''}
     <h1 ${v.titleTo ? `data-a="profile" data-id="${v.titleTo}"` : ''}>${v.brand ? 'نور لايت' : esc(v.title)}</h1>
-    ${v.brand ? `<button class="ico" data-a="search" aria-label="بحث عن ناس">${icon('search')}</button><button class="ico" id="bell" data-a="notes" aria-label="الإشعارات"></button>` : v.right ?? ''}</header>
+    ${v.brand ? `<button class="ico" data-a="search" aria-label="بحث">${icon('search')}</button><button class="ico" id="bell" data-a="notes" aria-label="الإشعارات"></button>` : v.right ?? ''}</header>
     <main id="main">${v.html}</main>${v.bar ? `<div class="bar">${v.bar}</div>` : ''}${v.bar || !v.root ? '' : '<nav id="nav" aria-label="التنقل الرئيسي"></nav>'}`;
   drawNav();
   const m = $('#main'); m.scrollTop = v.bottom && (!keep || atEnd || end) ? m.scrollHeight : y;
@@ -433,7 +441,7 @@ const H = {
   back: () => { if (history.state?.d > 1) history.back(); else back(); },
   retry: () => draw(), restart: () => enter(), gate: (_, id) => gate(id),
   profile: (_, id) => go('profile', { id }), space: (_, id) => go('space', { id }), post: (_, id) => go('post', { id }), chat: (_, id) => go('chat', { id }),
-  friends: () => go('friends'), search: () => go('search'), notes: () => go('notes'), settings: () => go('settings'), reports: () => go('reports'), stats: () => go('stats'),
+  friends: () => go('friends'), search: () => { memo.look = ''; memo.vids = null; return go('search'); }, look: (el) => F.find($('[data-f=find]'), null, el.dataset.q), notes: () => go('notes'), settings: () => go('settings'), reports: () => go('reports'), stats: () => go('stats'),
   reelTab(_, id) { memo.reel = String(id); return draw(); }, circle(_, id) { memo.circle = id; return reload(); }, tab(_, id) { memo.tab = id; return reload(); },
   sort(_, id) { memo.sort = id; return reload(); },
   async like(el, id, kind) {
@@ -556,6 +564,12 @@ const F = {
   async signup(f, v) { memo.mail = said(await backend.auth('signup', v)); await enter(); },
   async contact(f, v) { const r = await backend.auth('contact', v); memo.mail = said(r); toast('البيانات اتحفظت'); await (me.mail === 'must' ? enter() : reload()); },
   async confirm(f, v) { await backend.auth('confirmEmail', v); memo.mail = ''; toast('الإيميل اتأكد'); if (me.mail === 'must') await enter(); else { me.mail = ''; await reload(); } },
+  async find(f, v, word) {
+    const box = $('[data-search]', f), q = (word ?? box.value).trim(); if (!q) return box.focus(); box.value = memo.look = q; box.blur();
+    if (!backend.demo && memo.vids?.q !== q) { memo.vids = { q, wait: true, list: [] }; $('#results').innerHTML = more.videos(q); const r = await backend.auth('videos', { q }).catch((e) => ({ state: 'said', said: e.message, list: [] })); if (memo.vids?.q !== q) return; memo.vids = { q, ...r }; }
+    const html = await results.search(q); if (box.isConnected && box.value.trim() === q) $('#results').innerHTML = html;
+  },
+  async videoKey(f, v) { await backend.auth('videoKey', { key: v.key, password: v.password }); toast('بحث الفيديوهات اشتغل ✓'); await reload(); },
   async pushKey(f) { const file = f.elements.file.files[0]; if (!file || file.size > 20000) throw new Error('ده مش ملف المفتاح. اختار الملف اللي نزل من Firebase'); await backend.auth('pushKey', { key: await file.text(), password: f.elements.password.value }); toast('الإشعارات اشتغلت ✓'); await reload(); },
   async forgot(f, v) { await backend.auth('forgot', v); gate('reset', v.login); },
   async reset(f, v) { await backend.auth('reset', { ...v, login: f.dataset.login }); await enter(); toast('كلمة السر اتغيرت'); },

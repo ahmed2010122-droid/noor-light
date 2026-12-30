@@ -57,7 +57,22 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
     let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.event === 'onError' && skipped++ < 5) setTimeout(() => step(f, 'nextVideo'), 600); if (m.event === 'infoDelivery' && m.info?.playerState === 1) skipped = 0;
   });
+  function tv(name, what) {
+    const d = modal(`<div class="row"><h2 class="grow clip">${esc(name)}</h2><button class="ico" data-x aria-label="قفل الفيديو">${icon('close')}</button></div><iframe src="${YT}/embed/${what}playsinline=1&rel=0&hl=ar" title="${esc(name)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p class="mute">عشان فيديو تاني، افتح القايمة من جوه الفيديو أو اضغط التالي.</p>`, 'tv'); $('[data-x]', d).onclick = () => d.close();
+  }
   const watch = (list) => list.map(([name, about, id]) => `<button class="chan" data-a="play" data-id="${id}" data-name="${name}"><span class="go" aria-hidden="true">${icon('play')}</span><span class="grow"><b>${name}</b><br><span class="mute">${about}</span></span></button>`).join('');
+  const same = (s) => s.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/(^|\s)ال/g, '$1');
+  // What the app itself has on these words: channels and film tales.
+  const found = (q) => {
+    const w = same(q), has = (...t) => same(t.join(' ')).includes(w), chans = [...new Map(Object.values(CHANNELS).flat().map((c) => [c[2], c])).values()].filter((c) => has(c[0], c[1])), films = FILMS.filter((f) => has(...f));
+    return (chans.length ? `<h2>قنوات</h2><div class="card col">${watch(chans)}</div>` : '') + (films.length ? `<h2>حكايات أفلام</h2>${films.map((f) => `<article class="card"><b>🎬 ${f[0]}</b><p>${f[1]}</p></article>`).join('')}` : '');
+  };
+  const videos = (q) => {
+    const v = memo.vids; if (v?.q !== q) return `<button class="btn wide" data-a="look" data-q="${esc(q)}">▶ هات فيديوهات «${esc(q)}»</button>`;
+    if (v.wait) return '<p class="mute" role="status">بندوّر على فيديوهات…</p>';
+    if (!v.list.length) return `<p class="card">${v.state === 'off' ? me().admin ? 'بحث الفيديوهات محتاج مفتاح يوتيوب. حطه من الإعدادات، أرقام التطبيق.' : 'بحث الفيديوهات لسه مش متفعّل.' : v.state === 'full' ? 'عمليات البحث المجانية خلصت النهارده. جرّب بكرة.' : v.state === 'said' ? esc(v.said) : v.state === 'ok' ? 'مفيش فيديوهات بالكلمة دي.' : 'مقدرناش نجيب الفيديوهات. جرّب بعد شوية.'}</p>`;
+    return `<h2>فيديوهات</h2><div class="vids">${v.list.map((x, n) => `<button data-a="clip" data-id="${n}"><img src="https://i.ytimg.com/vi/${x.id}/mqdefault.jpg" alt="" loading="lazy"><b>${esc(x.title)}</b><span class="mute">${esc(x.channel)}${x.at ? '، ' + ago(x.at) : ''}</span></button>`).join('')}</div><p class="mute">نتايج من يوتيوب، وبتشتغل جوه التطبيق.</p>`;
+  };
   const HINTS = { news: 'رأيك في خبر النهارده', sport: 'رأيك في ماتش النهارده', film: 'فيلم شفته وعجبك', art: 'فنان أو أغنية بتحبها', money: 'سؤال أو معلومة', story: 'احكي قصة حصلتلك' };
   const dayNo = () => Math.floor((Date.now() + 10800000) / 86400000), storyOfDay = () => STORIES[dayNo() % STORIES.length], filmOfDay = () => FILMS[dayNo() % FILMS.length];
   const tag = (p) => TOPICS[p.topic] ? `، ${TOPICS[p.topic]}` : '';
@@ -108,7 +123,7 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
   };
 
   const H = {
-    news: () => go('news'), async topic(_, id) { memo.topic = id; await reload(); }, short(_, id) { const f = $('.shorts iframe'); if (f) step(f, Number(id) ? 'nextVideo' : 'previousVideo'); }, play(el) { const d = modal(`<div class="row"><h2 class="grow">${esc(el.dataset.name)}</h2><button class="ico" data-x aria-label="قفل الفيديو">${icon('close')}</button></div><iframe src="https://www.youtube-nocookie.com/embed/videoseries?list=UU${esc(el.dataset.id.slice(2))}&playsinline=1&rel=0&hl=ar" title="فيديوهات ${esc(el.dataset.name)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p class="mute">عشان تختار فيديو تاني، افتح القايمة من جوه الفيديو أو اضغط التالي.</p>`, 'tv'); $('[data-x]', d).onclick = () => d.close(); }, topicPage(_, id) { memo.topic = id; return go('news'); },
+    news: () => go('news'), async topic(_, id) { memo.topic = id; await reload(); }, short(_, id) { const f = $('.shorts iframe'); if (f) step(f, Number(id) ? 'nextVideo' : 'previousVideo'); }, play(el) { return tv(el.dataset.name, `videoseries?list=UU${esc(el.dataset.id.slice(2))}&`); }, clip(_, n) { const l = memo.vids.list, x = l[Number(n)]; return tv(x.title, `${x.id}?autoplay=1&playlist=${[...l.slice(Number(n) + 1), ...l.slice(0, Number(n))].map((y) => y.id).join(',')}&`); }, topicPage(_, id) { memo.topic = id; return go('news'); },
     room: (_, id) => go('room', { id }), roomInfo: (_, id) => go('roomInfo', { id }), answers: () => go('answers'), events: () => go('events'), event: (_, id) => go('event', { id }), market: () => go('market'), item: (_, id) => go('item', { id }),
     async vote(el, id) { const p = await call('vote', { post: id, option: Number(el.dataset.option) }); memo.feed.set(id, p); el.closest('.poll').outerHTML = poll(p); },
     newPoll(el) { modal(`<form class="col" data-f="poll" ${el.dataset.id ? `data-space="${el.dataset.id}"` : ''}><h2>استطلاع رأي</h2><label>السؤال<input name="text" maxlength="300" autocomplete="off" required></label>${[1, 2, 3, 4].map((n) => `<label>اختيار ${num(n)}${n > 2 ? ' (لو محتاجه)' : ''}<input name="o${n}" maxlength="80" autocomplete="off" ${n < 3 ? 'required' : ''}></label>`).join('')}${el.dataset.id ? '' : '<label>مين يشوفه<select name="audience"><option value="friends">أصحابي</option><option value="public">كل الناس</option></select></label>'}<button class="btn">انشر</button></form>`); },
@@ -147,5 +162,5 @@ export function createMoreUI({ call, media, esc, num, icon, av, ago, modal, ask,
       const { id } = await call('createItem', { title: v.title, text: v.text, city: v.city, money: v.money, price: Number(n), media: await uploadPick(f) }); close(f); await go('item', { id });
     },
   };
-  return { SHORTS, shorts, runShorts, poll, asked, tag, doors, extras, today, shortcuts, birthFields, birthValue, birthText, results, screens, H, F };
+  return { found, videos, SHORTS, shorts, runShorts, poll, asked, tag, doors, extras, today, shortcuts, birthFields, birthValue, birthText, results, screens, H, F };
 }
