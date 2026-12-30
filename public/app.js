@@ -272,11 +272,18 @@ function gate(mode = 'login', login = '') {
     ${up ? `<p class="mute">بإنشاء الحساب إنت موافق على ${LEGAL}.</p>` : ''}
     <button class="btn wide">${up ? 'إنشاء الحساب' : 'دخول'}</button><button type="button" class="btn soft wide" data-a="gate" data-id="${up ? 'login' : 'signup'}">${up ? 'عندي حساب' : 'اعمل حساب جديد'}</button>${up ? '' : '<button type="button" class="item" data-a="gate" data-id="forgot" style="min-height:44px;text-decoration:underline">نسيت كلمة السر؟</button>'}</form></main>`;
 }
+// After an update, load the new version as soon as nothing would be interrupted.
+let version, stale = false;
+function renew() {
+  if (!stale || calls.active() || $('dialog[open]') || $('.pick img, .pick video') || [...document.querySelectorAll('textarea, input:not([type=checkbox]):not([type=file])')].some((e) => e.value !== e.defaultValue)) return;
+  location.reload();
+}
+setInterval(renew, 4000); document.addEventListener('visibilitychange', renew);
 async function enter() {
   try { me = await call('me'); } catch (e) { if (e.status === 401) return gate(); app.innerHTML = `<div class="empty"><p>${esc(e.message)}</p><br><button class="btn" data-a="restart">جرّب تاني</button></div>`; return; }
   stack = [{ name: 'home' }]; memo.feed.clear(); await draw();
   let timer; // several events close together cause one refresh
-  backend.listen((type) => { if (type.startsWith('{')) return void calls.receive(JSON.parse(type)); clearTimeout(timer); timer = setTimeout(() => { if (!me) return; refreshMe().catch(() => {}); const at = stack.at(-1).name; if ((type !== 'note' && at === 'chat') || (at === 'chats' && type === 'message')) draw({ keep: true }); }, 150); });
+  backend.listen((type) => { if (type.startsWith('version:')) { if (version && version !== type) { stale = true; renew(); } version = type; return; } if (type.startsWith('{')) return void calls.receive(JSON.parse(type)); clearTimeout(timer); timer = setTimeout(() => { if (!me) return; refreshMe().catch(() => {}); const at = stack.at(-1).name; if ((type !== 'note' && at === 'chat') || (at === 'chats' && type === 'message')) draw({ keep: true }); }, 150); });
 }
 
 // ---- reels ----

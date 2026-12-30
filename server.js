@@ -256,6 +256,8 @@ async function sendMedia(req, res, id) {
 }
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.apk': 'application/vnd.android.package-archive', '.webmanifest': 'application/manifest+json' };
 const files = new Map(fs.readdirSync(PUBLIC).map((f) => ['/' + f, path.join(PUBLIC, f)]));
+// Changes whenever a page file changes, so open apps know to load the new version.
+const VERSION = [...files.values()].sort().reduce((h, f) => h.update(fs.readFileSync(f)), crypto.createHash('sha256')).digest('hex').slice(0, 12);
 files.set('/', path.join(PUBLIC, 'index.html'));
 files.set('/app', path.join(PUBLIC, 'install.html')); // the short address people share
 // The privacy and terms pages carry the owner's name and contact from the settings.
@@ -277,7 +279,7 @@ const server = http.createServer(async (req, res) => {
       const name = url.slice(5), me = whoIs(req);
       if (name === 'events' && req.method === 'GET') {
         if (!me) return json(401, { error: 'سجّل دخولك الأول' });
-        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }); res.write(':\n\n');
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }); res.write(`data: version:${VERSION}\n\n`);
         if (!live.has(me)) live.set(me, new Set());
         live.get(me).add(res);
         return void req.on('close', () => { const s = live.get(me); s?.delete(res); if (!s?.size) live.delete(me); });
