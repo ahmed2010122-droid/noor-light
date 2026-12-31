@@ -94,6 +94,9 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
   const user = (id) => db.get(`SELECT ${U}, u.bio, u.admin FROM users u WHERE u.id=? AND u.banned=0`, id);
   const blocked = (a, b) => !!db.get('SELECT 1 x FROM blocks WHERE (a=? AND b=?) OR (a=? AND b=?)', a, b, b, a);
   const areFriends = (a, b) => !!db.get("SELECT 1 x FROM friends WHERE a=? AND b=? AND status='ok'", a, b);
+  // Writing to the admins from the settings opens a chat between that person and an admin for 30 days, friends or not.
+  const asked = (who) => !!db.get("SELECT 1 x FROM reports WHERE kind='help' AND user=? AND created>?", who, now() - 30 * DAY);
+  const mayWrite = (me, id) => areFriends(me, id) || (!!user(me)?.admin && asked(id)) || (!!user(id)?.admin && asked(me));
   const other = (me, id) => { const u = user(int(id)); if (!u || blocked(me, u.id)) gone(); return u; };
 
   const note = (to, actor, kind, ref = 0) => {
@@ -370,11 +373,11 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       const u = other(me, a.user);
       const { changes } = db.get('SELECT COUNT(*) AS changes FROM messages WHERE a=? AND b=? AND seen=0', u.id, me);
       if (changes) { db.run('UPDATE messages SET seen=1 WHERE a=? AND b=?', u.id, me); emit(u.id, 'seen'); }
-      return { user: u, canSend: areFriends(me, u.id), here: social.friendsHere(me).includes(u.id),
+      return { user: u, canSend: mayWrite(me, u.id), friend: areFriends(me, u.id), here: social.friendsHere(me).includes(u.id),
         messages: social.dress(me, db.all(`SELECT id, a=? AS mine, re, post, text, media, type, secs, created, seen FROM messages WHERE ((a=? AND b=?) OR (a=? AND b=?)) AND gone=0 AND id NOT IN (SELECT message FROM hidden WHERE user=${me}) AND id<? ORDER BY id DESC LIMIT 50`, me, me, u.id, u.id, me, cursor(a.before)).reverse()) };
     },
     send(me, a) {
-      const u = other(me, a.user); if (!areFriends(me, u.id)) fail(403, 'الرسايل بين الأصحاب بس');
+      const u = other(me, a.user); if (!mayWrite(me, u.id)) fail(403, 'الرسايل بين الأصحاب بس');
       const type = oneOf(a.type ?? '', ['', 'image', 'voice', 'post']); if (type && type !== 'post' && !a.media) fail(400, 'الملف مش مناسب، ارفعه تاني');
       const body = text(a.text, 2000, 'الرسالة', !type), secs = type === 'voice' ? Math.min(int(a.secs), 600) : 0;
       const x = social.extras(me, a, `((a=${me} AND b=${u.id}) OR (a=${u.id} AND b=${me}))`);
@@ -436,6 +439,12 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       });
     },
     blockedList: (me) => db.all(`SELECT ${U} FROM blocks k JOIN users u ON u.id=k.b WHERE k.a=?`, me),
+    help(me, a) {
+      const body = text(a.text, 1000, 'الرسالة');
+      if (db.get("SELECT COUNT(*) n FROM reports WHERE user=? AND kind='help' AND done=0", me).n >= 5) fail(429, 'رسايلك وصلت. استنى رد الإدارة');
+      db.run("INSERT INTO reports(user,kind,ref,reason,created) VALUES(?,'help',?,?,?)", me, me, body, now());
+      for (const x of db.all('SELECT id FROM users WHERE admin=1 AND banned=0')) note(x.id, me, 'report');
+    },
     report(me, a) {
       const kind = oneOf(a.kind, ['post', 'comment', 'user', 'message', 'room', 'item', 'event']), ref = int(a.ref);
       if (kind === 'post') post(me, ref);
@@ -463,7 +472,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
     reports(me) {
       if (!user(me).admin) fail(403, 'للمشرفين بس');
       return db.all('SELECT r.*, u.name AS reporter FROM reports r JOIN users u ON u.id=r.user WHERE r.done=0 ORDER BY r.id LIMIT 100').map((r) => {
-        const x = r.kind === 'user' ? db.get('SELECT name, username AS text, avatar AS media FROM users WHERE id=?', r.ref)
+        const x = r.kind === 'help' ? { name: r.reporter } : r.kind === 'user' ? db.get('SELECT name, username AS text, avatar AS media FROM users WHERE id=?', r.ref)
           : r.kind === 'post' ? db.get('SELECT u.name, p.text, p.media, p.kind AS type FROM posts p JOIN users u ON u.id=p.user WHERE p.id=?', r.ref)
           : r.kind === 'message' ? db.get('SELECT u.name, m.text, m.media, m.type, m.secs FROM messages m JOIN users u ON u.id=m.a WHERE m.id=?', r.ref)
           : r.kind === 'comment' ? db.get('SELECT u.name, c.text FROM comments c JOIN users u ON u.id=c.user WHERE c.id=?', r.ref) : more.target(r.kind, r.ref);
@@ -483,7 +492,7 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       } else if (['room', 'item', 'event'].includes(r.kind)) {
         const t = more.target(r.kind, r.ref); if (a.stop && t) stop(t.user);
         if (a.remove || a.stop) more.remove(r.kind, r.ref);
-      } else if (a.remove) {
+      } else if (a.remove && r.kind !== 'help') {
         if (r.kind === 'post') removePost(r.ref);
         else if (r.kind === 'comment') db.run('DELETE FROM comments WHERE id=?', r.ref);
         else stop(r.ref);

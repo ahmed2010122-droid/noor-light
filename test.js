@@ -162,6 +162,13 @@ test('stories are for friends', async () => {
   await b.no(404, 'deleteStory', { id: s.items[0].id });
 });
 
+test('writing to the admins opens a chat with them', async () => {
+  const p = new Person(), o = new Person(), admin = (await boss.do('me')).id; await p.do('signup', { username: 'helpme', name: 'h', password: 'password-1' }); await o.do('signup', { username: 'helpno', name: 'n', password: 'password-1' });
+  p.id = (await p.do('me')).id; o.id = (await o.do('me')).id; await boss.no(403, 'send', { user: p.id, text: 'x' }); await p.no(400, 'help', { text: ' ' }); await p.do('help', { text: 'question' });
+  const r = (await boss.do('reports')).find((x) => x.kind === 'help'); assert.deepEqual([r.ref, r.reason], [p.id, 'question']);
+  await boss.do('send', { user: p.id, text: 'answer' }); await p.do('send', { user: admin, text: 'thanks' }); await o.no(403, 'send', { user: admin, text: 'x' }); await o.no(403, 'send', { user: p.id, text: 'x' });
+  await boss.do('resolve', { id: r.id, remove: true }); await p.do('me'); assert.ok(!(await boss.do('reports')).some((x) => x.kind === 'help'));
+});
 test('block, report, moderate', async () => {
   const p = await c.do('createPost', { text: 'spam', audience: 'public' });
   await b.do('report', { kind: 'post', ref: p.id, reason: 'spam' }); await b.no(403, 'reports'); await b.no(403, 'resolve', { id: 1, remove: true });
