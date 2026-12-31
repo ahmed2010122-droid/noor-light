@@ -1,0 +1,41 @@
+    NotificationRecord(0x08139133: pkg=noor.light.app user=UserHandle{0} id=0 tag=0|noor.light.app|g:Aggregate_AlertingSection importance=4 key=0|noor.light.app|0|0|noor.light.app|g:Aggregate_AlertingSection|10216|0|noor.light.app|g:Aggregate_AlertingSection: Notification(channel=calls shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONGOING_EVENT|AUTO_CANCEL|LOCAL_ONLY|GROUP_SUMMARY|AUTOGROUP_SUMMARY color=0xff0b3b36 groupKey=0|noor.light.app|g:Aggregate_AlertingSection vis=PRIVATE))
+      uid=10216 userId=0
+      opPkg=noor.light.app
+      icon=Icon(typ=RESOURCE pkg=noor.light.app id=0x7f040016)
+      flags=ONGOING_EVENT|AUTO_CANCEL|LOCAL_ONLY|GROUP_SUMMARY|AUTOGROUP_SUMMARY
+      originalFlags=ONGOING_EVENT|AUTO_CANCEL|LOCAL_ONLY|GROUP_SUMMARY|AUTOGROUP_SUMMARY
+      pri=0
+      key=0|noor.light.app|0|0|noor.light.app|g:Aggregate_AlertingSection|10216|0|noor.light.app|g:Aggregate_AlertingSection
+      seen=true
+      groupKey=0|noor.light.app|g:Aggregate_AlertingSection
+      notification=
+            fullscreenIntent=null
+            contentIntent=PendingIntent{7048cf0: PendingIntentRecord{ba3178c noor.light.app startActivity}}
+--
+    NotificationRecord(0x016244ee: pkg=noor.light.app user=UserHandle{0} id=1 tag=call:5 importance=4 key=0|noor.light.app|1|call:5|10216: Notification(channel=calls shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONGOING_EVENT|INSISTENT|AUTO_CANCEL|SILENT color=0xff0b3b36 category=call vis=PRIVATE))
+      uid=10216 userId=0
+      opPkg=noor.light.app
+      icon=Icon(typ=RESOURCE pkg=noor.light.app id=0x7f040016)
+      flags=ONGOING_EVENT|INSISTENT|AUTO_CANCEL|SILENT
+      originalFlags=ONGOING_EVENT|INSISTENT|AUTO_CANCEL
+      pri=0
+      key=0|noor.light.app|1|call:5|10216
+      seen=true
+      groupKey=0|noor.light.app|g:Aggregate_AlertingSection
+      notification=
+            fullscreenIntent=null
+            contentIntent=PendingIntent{5ec0d8f: PendingIntentRecord{5350ade noor.light.app startActivity (allowlist: ae0ce6a:+30s0ms/0/NOTIFICATION_SERVICE/NotificationManagerService)}}
+--
+    NotificationRecord(0x0d3d881c: pkg=noor.light.app user=UserHandle{0} id=1 tag=chat:5 importance=4 key=0|noor.light.app|1|chat:5|10216: Notification(channel=messages shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=AUTO_CANCEL|SILENT color=0xff0b3b36 category=msg vis=PRIVATE))
+      uid=10216 userId=0
+      opPkg=noor.light.app
+      icon=Icon(typ=RESOURCE pkg=noor.light.app id=0x7f040016)
+      flags=AUTO_CANCEL|SILENT
+      originalFlags=AUTO_CANCEL
+      pri=0
+      key=0|noor.light.app|1|chat:5|10216
+      seen=true
+      groupKey=0|noor.light.app|g:Aggregate_AlertingSection
+      notification=
+            fullscreenIntent=null
+            contentIntent=PendingIntent{453ac25: PendingIntentRecord{99c430c noor.light.app startActivity (allowlist: ae0ce6a:+30s0ms/0/NOTIFICATION_SERVICE/NotificationManagerService)}}

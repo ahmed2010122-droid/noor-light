@@ -1,0 +1,5 @@
+    versionCode=5 minSdk=26 targetSdk=36
+    versionName=1.4
+    signatures=PackageSignatures{8ecbe2d version:2, signatures:[c7940b35], past signatures:[]}
+      android.permission.POST_NOTIFICATIONS
+        android.permission.POST_NOTIFICATIONS: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]

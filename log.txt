@@ -1,0 +1,131 @@
+12-31 18:18:12.042   647   688 D LauncherAppsService: onPackageAdded: triggering onPackageAdded for user=UserHandle{0}, packageName=noor.light.app
+12-31 18:18:12.042   647   688 D LauncherAppsService: onPackageAdded: triggering onPackageAdded for user=UserHandle{0}, packageName=noor.light.app
+12-31 18:18:12.043   647   688 D LauncherAppsService: onPackageAdded: triggering onPackageAdded for user=UserHandle{0}, packageName=noor.light.app
+12-31 18:18:12.752  1017  1096 V WindowManagerShell: Transition requested (#6): android.os.BinderProxy@dee547d TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=7 effectiveUid=10216 displayId=0 isRunning=true baseIntent=Intent { flg=0x10000000 cmp=noor.light.app/.MainActivity } baseActivity=ComponentInfo{noor.light.app/noor.light.app.MainActivity} topActivity=ComponentInfo{noor.light.app/noor.light.app.MainActivity} origActivity=null realActivity=ComponentInfo{noor.light.app/noor.light.app.MainActivity} numActivities=1 lastActiveTime=51451 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{android.window.IWindowContainerToken$Stub$Proxy@1e63f72} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 0 - 0, 0) topActivityInfo=ActivityInfo{6e13917 noor.light.app.MainActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=false isVisibleRequested=false isTopActivityNoDisplay=false isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=false isActivityStackTransparent=false lastNonFullscreenBounds=Rect(74, 160 - 246, 480) capturedLink=null capturedLinkTimestamp=0 requestedVisibleTypes=-9 topActivityRequestOpenInBrowserEducationTimestamp=0 appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false eligibleForLetterboxEducation= false isLetterboxEducationEnabled= true isLetterboxDoubleTapEnabled= false eligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 topActivityAppBounds=Rect(0, 0 - 320, 640) isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false hasMinAspectRatioOverride=false topActivityLetterboxBounds=null cameraCompatTaskInfo=CameraCompatTaskInfo { freeformCameraCompatMode=inactive}} topActivityMainWindowFrame=null}, pipChange = null, remoteTransition = null, displayChange = null, flags = 0, debugId = 6 }
+12-31 18:18:12.753   647  1317 I ActivityTaskManager: START u0 {flg=0x10000000 xflg=0x5 cmp=noor.light.app/.MainActivity} with LAUNCH_SINGLE_TASK from uid 2000 (BAL_ALLOW_PERMISSION) result code=0
+12-31 18:18:12.776   647  1902 I AppsFilter: interaction: PackageSetting{318bc6e com.android.microdroid.empty_payload/10196} -> PackageSetting{605ef0f noor.light.app/10216} BLOCKED
+12-31 18:18:13.088  1287  1313 I Launcher.IconCache: Database bulk icon loading failed, using fallback bulk icon loading for: ComponentInfo{noor.light.app/noor.light.app.MainActivity}
+12-31 18:18:13.208  2095  2095 I noor.light.app: Late-enabling -Xcheck:jni
+12-31 18:18:13.231  2095  2095 I noor.light.app: Using CollectorTypeCMC GC.
+12-31 18:18:13.231  2095  2095 W noor.light.app: Unexpected CPU variant for x86: x86_64.
+12-31 18:18:13.231  2095  2095 W noor.light.app: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, alderlake, default
+12-31 18:18:13.244   647   690 I ActivityManager: Start proc 2095:noor.light.app/u0a216 for next-top-activity {noor.light.app/noor.light.app.MainActivity}
+12-31 18:18:13.405  2095  2095 D nativeloader: Configuring clns-9 for other apk /data/app/~~Gfe1gU2AElea8G0HYeCt_A==/noor.light.app-GccRKl0Oe0PHM5pgnBwbOQ==/base.apk. target_sdk_version=36, uses_libraries=, library_path=/data/app/~~Gfe1gU2AElea8G0HYeCt_A==/noor.light.app-GccRKl0Oe0PHM5pgnBwbOQ==/lib/x86_64, permitted_path=/data:/mnt/expand:/data/user/0/noor.light.app
+12-31 18:18:13.411  2095  2095 I noor.light.app: AssetManager2(0x7b5307073498) locale list changing from [] to [en-US]
+12-31 18:18:13.417  2095  2095 V GraphicsEnvironment: noor.light.app is not listed in per-application setting
+12-31 18:18:13.417  2095  2095 V GraphicsEnvironment: noor.light.app is not listed in ANGLE allowlist or settings, returning default
+12-31 18:18:13.451  2095  2095 I FirebaseApp: Device unlocked: initializing all Firebase APIs for app [DEFAULT]
+12-31 18:18:13.465  2095  2095 I FirebaseInitProvider: FirebaseApp initialization successful
+12-31 18:18:13.674   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{581bd0d com.google.android.googlequicksearchbox/10147} BLOCKED
+12-31 18:18:13.690  2095  2095 I noor.light.app: AssetManager2(0x7b5307077958) locale list changing from [] to [en-US]
+12-31 18:18:13.703   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{6f4c272 com.google.android.as/10144} BLOCKED
+12-31 18:18:13.703   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{d9eac22 com.google.android.inputmethod.latin/10152} BLOCKED
+12-31 18:18:13.735   647   680 V WindowManager: Sent Transition (#6) createdAt=12-31 18:18:12.413 via request=TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=7 effectiveUid=10216 displayId=0 isRunning=true baseIntent=Intent { flg=0x10000000 cmp=noor.light.app/.MainActivity } baseActivity=ComponentInfo{noor.light.app/noor.light.app.MainActivity} topActivity=ComponentInfo{noor.light.app/noor.light.app.MainActivity} origActivity=null realActivity=ComponentInfo{noor.light.app/noor.light.app.MainActivity} numActivities=1 lastActiveTime=51451 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{43cfb6c Task{9e0fdf1 #7 type=standard A=10216:noor.light.app}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 0 - 0, 0) topActivityInfo=ActivityInfo{41a2535 noor.light.app.MainActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=false isVisibleRequested=false isTopActivityNoDisplay=false isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=false isActivityStackTransparent=false lastNonFullscreenBounds=Rect(74, 160 - 246, 480) capturedLink=null capturedLinkTimestamp=0 requestedVisibleTypes=-9 topActivityRequestOpenInBrowserEducationTimestamp=0 appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false eligibleForLetterboxEducation= false isLetterboxEducationEnabled= true isLetterboxDoubleTapEnabled= false eligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 topActivityAppBounds=Rect(0, 0 - 320, 640) isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false hasMinAspectRatioOverride=false topActivityLetterboxBounds=null cameraCompatTaskInfo=CameraCompatTaskInfo { freeformCameraCompatMode=inactive}} topActivityMainWindowFrame=null}, pipChange = null, remoteTransition = null, displayChange = null, flags = 0, debugId = 6 }
+12-31 18:18:13.735   647   680 V WindowManager:         {WCT{RemoteToken{43cfb6c Task{9e0fdf1 #7 type=standard A=10216:noor.light.app}}} m=OPEN f=NONE leash=Surface(name=Task=7)/@0xeb8bceb sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) epz=Point(320, 640) d=0 taskParent=-1},
+12-31 18:18:13.749   647   682 E AppHibernationService: Package noor.light.app is not installed for user 0
+12-31 18:18:13.749   647   682 E AppHibernationService: Package noor.light.app is not installed for any user
+12-31 18:18:13.749   647   682 E AppHibernationService: Package noor.light.app is not installed for user 0
+12-31 18:18:13.749   647   682 E AppHibernationService: Package noor.light.app is not installed for any user
+12-31 18:18:13.771  2095  2095 I noor.light.app: AssetManager2(0x7b530707d718) locale list changing from [] to [en-US]
+12-31 18:18:13.774  2095  2095 I noor.light.app: AssetManager2(0x7b5307076378) locale list changing from [] to [en-US]
+12-31 18:18:13.778  2095  2095 I noor.light.app: AssetManager2(0x7b530707b198) locale list changing from [] to [en-US]
+12-31 18:18:13.780  2095  2095 I noor.light.app: AssetManager2(0x7b530707b7d8) locale list changing from [] to [en-US]
+12-31 18:18:13.793  2095  2095 W noor.light.app: Failed to find entry 'classes.dex': Entry not found
+12-31 18:18:13.957  2095  2196 I cr_VariationsUtils: Failed reading seed file "/data/user/0/noor.light.app/app_webview/variations_seed_new"
+12-31 18:18:13.958  2095  2196 I cr_VariationsUtils: Failed reading seed file "/data/user/0/noor.light.app/app_webview/variations_seed"
+12-31 18:18:14.183  2095  2095 I noor.light.app: AssetManager2(0x7b53070782b8) locale list changing from [] to [en-US]
+12-31 18:18:14.187  2095  2095 I noor.light.app: AssetManager2(0x7b530707c138) locale list changing from [] to [en-US]
+12-31 18:18:14.620  1176  1436 I SatelliteAppTracker: onPackageAdded : noor.light.app
+12-31 18:18:14.708   647  1103 I ActivityManager: Start proc 2257:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0ai9000 for  {noor.light.app/org.chromium.content.app.SandboxedProcessService0:0}
+12-31 18:18:14.770   647  1103 D ConnectivityService: requestNetwork for uid/pid:10216/2095 activeRequest: null callbackRequest: 62 [NetworkRequest [ REQUEST id=63, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10216 RequestorUid: 10216 RequestorPkg: noor.light.app UnderlyingNetworks: Null] ]] callback flags: 0 order: 2147483647 isUidTracked: false declaredMethods: AVAIL|LOST|NC|LP
+12-31 18:18:14.771  1176  1176 D CarrierSvcBindHelper: onPackageAdded: noor.light.app
+12-31 18:18:14.806  2095  2095 I noor.light.app: AssetManager2(0x7b5307077f98) locale list changing from [] to [en-US]
+12-31 18:18:14.885  1176  1434 D ImsResolver: maybeAddedImsService, packageName: noor.light.app
+12-31 18:18:14.885  1176  1434 V ImsResolver: searchForImsServices: package=noor.light.app, users=[UserHandle{0}]
+12-31 18:18:14.886  1176  1434 V ImsResolver: searchForImsServices: package=noor.light.app, users=[UserHandle{0}]
+12-31 18:18:14.941  1176  1176 W VvmPkgInstalledRcvr: carrierVvmPkgAdded: carrier vvm packages doesn't contain noor.light.app
+12-31 18:18:15.184   523   751 D NativePermissionController: updatePackagesForUid, UidPackageState{uid: 10216, packageNames: [noor.light.app]}
+12-31 18:18:15.198   647   964 I AppWidgetServiceImpl: Updating package stopped masked state for uid 10216 package noor.light.app isStopped false
+12-31 18:18:15.249   647   988 I SdkSandboxManager: No SDKs used. Skipping SDK data reconcilation for CallingInfo{mUid=10216, mPackageName='noor.light.app, mAppProcessToken='null'}
+12-31 18:18:15.339   647   647 I AppsFilter: interaction: PackageSetting{318bc6e com.android.microdroid.empty_payload/10196} -> PackageSetting{605ef0f noor.light.app/10216} BLOCKED
+12-31 18:18:15.468   647   930 D WifiNetworkFactory: got request NetworkRequest [ REQUEST id=63, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10216 RequestorUid: 10216 RequestorPkg: noor.light.app UnderlyingNetworks: Null] ]
+12-31 18:18:15.468   647   930 V WifiNetworkFactory: Accepted network request NetworkRequest [ REQUEST id=63, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10216 RequestorUid: 10216 RequestorPkg: noor.light.app UnderlyingNetworks: Null] ]
+12-31 18:18:15.658   647   930 D UntrustedWifiNetworkFactory: got request NetworkRequest [ REQUEST id=63, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10216 RequestorUid: 10216 RequestorPkg: noor.light.app UnderlyingNetworks: Null] ]
+12-31 18:18:15.658   647   930 D OemPaidWifiNetworkFactory: got request NetworkRequest [ REQUEST id=63, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10216 RequestorUid: 10216 RequestorPkg: noor.light.app UnderlyingNetworks: Null] ]
+12-31 18:18:15.658   647   930 D MultiInternetWifiNetworkFactory: got request NetworkRequest [ REQUEST id=63, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10216 RequestorUid: 10216 RequestorPkg: noor.light.app UnderlyingNetworks: Null] ]
+12-31 18:18:15.659   647  1899 D CoreBackPreview: Window{60104cb u0 noor.light.app/noor.light.app.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@e95a968, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-31 18:18:15.665   647  1899 D CoreBackPreview: Window{60104cb u0 noor.light.app/noor.light.app.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@9715fb9, mPriority=0, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-31 18:18:15.965   647   784 I ImeTracker: noor.light.app:94574ecc: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false
+12-31 18:18:15.966  1176  1436 I SatelliteAppTracker: onPackageModified : noor.light.app
+12-31 18:18:15.995  2095  2095 I ImeTracker: noor.light.app:94574ecc: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-31 18:18:16.041  1499  1499 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1293 onStartInput(EditorInfo{EditorInfo{packageName=noor.light.app, inputType=0, inputTypeString=NULL, enableLearning=false, autoCorrection=false, autoComplete=false, imeOptions=0, privateImeOptions=null, actionName=UNSPECIFIED, actionLabel=null, initialSelStart=-1, initialSelEnd=-1, initialCapsMode=0, label=null, fieldId=0, fieldName=null, extras=null, hintText=null, hintLocales=[]}}, false)
+12-31 18:18:16.134   647  1891 W PackageConfigPersister: App-specific configuration not found for packageName: noor.light.app and userId: 0
+12-31 18:18:16.184  2095  2099 I noor.light.app: Compiler allocated 5042KB to compile void android.view.ViewRootImpl.performTraversals()
+12-31 18:18:16.306  1019  1019 I SafetyLabelChangedBroadcastReceiver: received broadcast packageName: noor.light.app, current user: UserHandle{0}, packageChangeEvent: NEW_INSTALL, intent user: UserHandle{0}
+12-31 18:18:16.602  1287  1313 D LauncherAppsCallbackImpl: onPackageAdded triggered for packageName=noor.light.app, user=UserHandle{0}
+12-31 18:18:16.627  1287  1313 D PackageUpdatedTask: Package updated: mOp=ADD packages=[noor.light.app], user=UserHandle{0}
+12-31 18:18:16.824   647   979 D ShortcutService: adding package: noor.light.app userId=0
+12-31 18:18:17.193  1589  2424 I AiAiEcho: AppIndexer Package:[noor.light.app] UserProfile:[0] Enabled:[true].
+12-31 18:18:17.193  1589  2424 I AiAiEcho: AppFetcherImplV2 updateApps package:[noor.light.app], userId:[0], reason:[package is updated.].
+12-31 18:18:17.786  1287  1313 D SessionCommitReceiver: Removing unneeded PromiseIcon for package: noor.light.app, install reason: 0, alreadyAddedPromiseIcon: false
+12-31 18:18:18.133   647   680 I ActivityTaskManager: Displayed noor.light.app/.MainActivity for user 0: +3s652ms
+12-31 18:18:18.718   647   979 D ShortcutService: changing package: noor.light.app userId=0
+12-31 18:18:19.061  1176  1176 D CarrierSvcBindHelper: onPackageModified: noor.light.app
+12-31 18:18:19.114  1176  1434 D ImsResolver: maybeAddedImsService, packageName: noor.light.app
+12-31 18:18:19.114  1176  1434 V ImsResolver: searchForImsServices: package=noor.light.app, users=[UserHandle{0}]
+12-31 18:18:19.116  1176  1434 V ImsResolver: searchForImsServices: package=noor.light.app, users=[UserHandle{0}]
+12-31 18:18:19.143  1176  1176 D SatelliteController: packageStateChanged: package:noor.light.app DefaultSmsPackageName:com.google.android.apps.messaging
+12-31 18:18:23.749   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{870e992 com.google.android.googlequicksearchbox/10147} BLOCKED
+12-31 18:18:23.750   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{6aa8419 com.google.android.as/10144} BLOCKED
+12-31 18:18:23.777   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{f300cde com.google.android.partnersetup/10140} BLOCKED
+12-31 18:18:23.782   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{85856b7 com.google.android.photopicker/10204} BLOCKED
+12-31 18:18:23.789   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{20fbd8d com.google.android.inputmethod.latin/10152} BLOCKED
+12-31 18:18:24.251  2809  2809 W FirebaseApp: Default FirebaseApp failed to initialize because no default options were found. This usually means that com.google.gms:google-services was not applied to your gradle project.
+12-31 18:18:24.251  2809  2809 I FirebaseInitProvider: FirebaseApp initialization unsuccessful
+12-31 18:18:25.105  2095  2100 I noor.light.app: Background concurrent mark compact GC freed 4316KB AllocSpace bytes, 18(804KB) LOS objects, 49% free, 2830KB/5661KB, paused 166us,1.211ms total 365.700ms
+12-31 18:18:27.626   647  1225 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{7e5e50f com.google.android.documentsui/10103} BLOCKED
+12-31 18:18:27.928   647  1889 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{8cf01c8 com.google.android.dialer/10135} BLOCKED
+12-31 18:18:28.058  1287  1313 D PackageUpdatedTask: Package updated: mOp=UPDATE packages=[noor.light.app], user=UserHandle{0}
+12-31 18:18:29.320  2095  2154 E FirebaseMessaging: Topic sync or token retrieval failed on hard failure exceptions: java.util.concurrent.ExecutionException: java.io.IOException: AUTHENTICATION_FAILED. Won't retry the operation.
+12-31 18:18:33.798   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{1eb3212 com.google.android.googlequicksearchbox/10147} BLOCKED
+12-31 18:18:33.799   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{651fde3 com.google.android.dialer/10135} BLOCKED
+12-31 18:18:33.799   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{cd673e0 com.google.android.rkpdapp/10214} BLOCKED
+12-31 18:18:33.799   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{dddc699 com.google.android.cellbroadcastreceiver/10208} BLOCKED
+12-31 18:18:38.468  1625  3179 I Blockstore: [DataStoreImpl] Clearing Blockstore Data for package noor.light.app [CONTEXT service_id=258 ]
+12-31 18:18:39.489   647  1917 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{a150eac com.google.android.healthconnect.controller/10212} BLOCKED
+12-31 18:18:41.641   647  1350 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{148ba5 com.google.android.settings.intelligence/10136} BLOCKED
+12-31 18:18:41.653   647  1889 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{1e9eb7a com.google.android.settings.intelligence/10136} BLOCKED
+12-31 18:18:44.047   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{9226369 com.android.camera2/10154} BLOCKED
+12-31 18:18:44.047   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{a2481ee com.google.android.rkpdapp/10214} BLOCKED
+12-31 18:18:44.450   647  1899 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{a7ccd1d com.google.android.apps.safetyhub/10137} BLOCKED
+12-31 18:18:44.470   647  1888 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{310378d com.google.android.apps.messaging/10145} BLOCKED
+12-31 18:18:45.626  3588  3588 I FirebaseApp: Device unlocked: initializing all Firebase APIs for app [DEFAULT]
+12-31 18:18:45.634  3588  3588 I FirebaseInitProvider: FirebaseApp initialization successful
+12-31 18:18:48.138  3594  3826 I FirebaseApp: Device unlocked: initializing all Firebase APIs for app [DEFAULT]
+12-31 18:18:54.047   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{4e3315c com.google.android.apps.messaging/10145} BLOCKED
+12-31 18:18:54.050   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{6ee3c65 com.google.android.apps.safetyhub/10137} BLOCKED
+12-31 18:18:56.696   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{382525f com.google.android.as/10144} BLOCKED
+12-31 18:19:01.174   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{8ff8f55 com.google.android.youtube/10153} BLOCKED
+12-31 18:19:01.174   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{33a1d6a com.google.android.apps.messaging/10145} BLOCKED
+12-31 18:19:01.174   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{e2d614c com.google.android.apps.maps/10161} BLOCKED
+12-31 18:19:01.980  3594  3801 I BugleNetwork: FirebaseRegistrationStartupTask: Enabling Firebase component
+12-31 18:19:02.983   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{e28b02b com.google.android.apps.messaging/10145} BLOCKED
+12-31 18:19:10.774   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{184f6f3 com.google.android.as/10144} BLOCKED
+12-31 18:19:12.240   647   717 I AppsFilter: interaction: PackageSetting{605ef0f noor.light.app/10216} -> PackageSetting{6b6612e com.google.android.photopicker/10204} BLOCKED
+12-31 18:19:14.173   647  1895 I ActivityManager: Broadcasting: Intent { flg=0x400000 cmp=noor.light.app/.Check }
+12-31 18:19:14.175   647  1895 I ActivityManager: Enqueued broadcast Intent { flg=0x400000 cmp=noor.light.app/.Check }: 0
+12-31 18:19:15.172  2095  2095 I NoorCheck: token ok, length 142
+12-31 18:19:29.756   647   680 V WindowManager:         {WCT{RemoteToken{43cfb6c Task{9e0fdf1 #7 type=standard A=10216:noor.light.app}}} m=TO_BACK f=NONE leash=Surface(name=Task=7)/@0xeb8bceb sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) epz=Point(320, 640) d=0 taskParent=-1},
+12-31 18:19:32.302   647  1894 I ActivityManager: Broadcasting: Intent { flg=0x400000 cmp=noor.light.app/.Check (has extras) }
+12-31 18:19:32.303   647  1894 I ActivityManager: Enqueued broadcast Intent { flg=0x400000 cmp=noor.light.app/.Check (has extras) }: 0
+12-31 18:19:32.535  1287  1287 I NotificationListener: received notification posted event - noor.light.app#UserHandle{0},category=-1
+12-31 18:19:34.379   647  1937 I ActivityManager: Broadcasting: Intent { flg=0x400000 cmp=noor.light.app/.Check (has extras) }
+12-31 18:19:34.380   647  1937 I ActivityManager: Enqueued broadcast Intent { flg=0x400000 cmp=noor.light.app/.Check (has extras) }: 0
+12-31 18:19:34.631  1287  1287 I NotificationListener: received notification posted event - noor.light.app#UserHandle{0},category=-1
+12-31 18:19:34.832  1287  1287 I NotificationListener: received notification removed event - noor.light.app#UserHandle{0},category=-1
+12-31 18:19:35.133  1017  1017 W NotifRow: cancelAppearDrawing childKey: 0|noor.light.app|1|call:5|10216 wasDrawing:false
+12-31 18:19:35.137  1017  1017 W NotifRow: cancelAppearDrawing childKey: 0|noor.light.app|1|chat:5|10216 wasDrawing:false
+12-31 18:19:40.123   647  1097 I ActivityManager: Broadcasting: Intent { flg=0x400000 cmp=noor.light.app/.Check (has extras) }
+12-31 18:19:40.125   647  1097 I ActivityManager: Enqueued broadcast Intent { flg=0x400000 cmp=noor.light.app/.Check (has extras) }: 0
+12-31 18:19:40.143  1287  1287 I NotificationListener: received notification removed event - noor.light.app#UserHandle{0},category=-1
+12-31 18:19:40.348  1287  1287 I NotificationListener: received notification removed event - noor.light.app#UserHandle{0},category=-1
