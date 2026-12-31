@@ -37,8 +37,8 @@ export class Book extends DurableObject {
       const u = String(a.username ?? '').trim().toLowerCase(); this.slow('u' + u); this.slow('i' + ip); const r = this.one('SELECT * FROM users WHERE username=?', u), ok = await check(String(a.password ?? ''), r?.pass ?? 'x:' + '0'.repeat(64)); if (!r || !ok || !r.active) throw new Bad('اسم الدخول أو كلمة السر غلط', 401); this.tries.delete('u' + u); this.book.log(r.name, 'دخل البرنامج'); return { out: {}, token: await this.start(r.id) };
     }
     if (name === 'recover') {
-      this.slow('recover'); const u = String(a.username ?? '').trim().toLowerCase(), r = this.one("SELECT * FROM users WHERE username=? AND role='owner'", u), c = String(a.code ?? '').toUpperCase().replace(/[^A-F0-9]/g, '').match(/.{1,4}/g)?.join('-') ?? '', saved = this.one("SELECT v FROM settings WHERE k='code'")?.v; if (!r || !saved || !same(await sha(u + c), saved)) throw new Bad('اسم الدخول أو كود الاسترجاع غلط', 401);
-      const p = await hash(word(a.password)); this.db.run('UPDATE users SET pass=? WHERE id=?', p, r.id); this.db.run('DELETE FROM sessions WHERE user=?', r.id); return { out: { code: await this.code(u) }, token: await this.start(r.id) };
+      this.slow('recover'); const r = this.one("SELECT * FROM users WHERE role='owner' ORDER BY id LIMIT 1"), u = r?.username, c = String(a.code ?? '').toUpperCase().replace(/[^A-F0-9]/g, '').match(/.{1,4}/g)?.join('-') ?? '', saved = this.one("SELECT v FROM settings WHERE k='code'")?.v; if (!r || !saved || !same(await sha(u + c), saved)) throw new Bad('كود الاسترجاع غلط', 401);
+      const p = await hash(word(a.password)); this.db.run('UPDATE users SET pass=? WHERE id=?', p, r.id); this.db.run('DELETE FROM sessions WHERE user=?', r.id); return { out: { code: await this.code(u), username: u }, token: await this.start(r.id) };
     }
     const me = await this.who(token); if (!me) throw new Bad('ادخل بحسابك الأول', 401);
     if (name === 'logout') { this.db.run('DELETE FROM sessions WHERE token=?', await sha(token)); return { out: {}, token: '' }; }
