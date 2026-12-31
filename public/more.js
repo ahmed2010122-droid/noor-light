@@ -3,7 +3,7 @@ import { NUMBERS, TIPS, CHECKED } from './useful.js';
 import { DUAS, LISTEN } from './faith.js';
 
 // Screens for group chats, polls, the question of the day, birthdays, events and the market.
-export function createMoreUI({ rich, party, hush, call, media, esc, num, icon, av, ago, modal, ask, menu, toast, go, reload, back, me, posts, person, chatBar, msgRow, searchBox, report, uploadPick, photoButton, $, memo }) {
+export function createMoreUI({ rich, party, hush, call, media, esc, num, icon, av, ago, modal, ask, menu, toast, go, reload, back, me, posts, person, chatBar, msgRow, searchBox, report, uploadPick, photoButton, $, memo, lv }) {
   const digits = (v) => String(v ?? '').replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x6f0);
   const MONEY = { SAR: 'ريال', EGP: 'جنيه' };
   const price = (i) => i.price ? `${num(i.price)} ${MONEY[i.money]}` : 'مجاني';
@@ -109,16 +109,16 @@ export function createMoreUI({ rich, party, hush, call, media, esc, num, icon, a
         <form class="card composer" data-f="topicPost"><textarea name="text" rows="${s ? 4 : 2}" maxlength="3000" aria-label="منشور جديد" placeholder="${HINTS[t]}"></textarea><div class="pick"></div><div class="row">${photoButton()}<select name="audience" aria-label="مين يشوف المنشور"><option value="public">كل الناس</option><option value="friends">أصحابي</option></select><button class="btn">انشر</button></div></form>
         <div class="col" id="posts">${posts(list, t === 'story' ? 'لسه محدش حكى قصته. ابدأ إنت.' : 'لسه مفيش منشورات في القسم ده. ابدأ إنت.')}</div></div>` };
     },
-    async room({ id }) {
-      const r = await call('room', { id });
-      return { title: r.name, state: 0, bottom: true, right: `${r.item ? '' : `<button class="ico" data-a="party" data-id="${id}" data-name="${esc(r.name)}" aria-label="مكالمة جماعية">${icon('phone')}</button><button class="ico" data-a="party" data-id="${id}" data-name="${esc(r.name)}" data-video="1" aria-label="مكالمة فيديو جماعية">${icon('video')}</button>`}<button class="ico" data-a="roomInfo" data-id="${id}" aria-label="${r.item ? 'خيارات المحادثة' : 'أعضاء الجروب'}">${icon(r.item ? 'more' : 'groups')}</button>`,
-        html: `${r.party ? `<div class="card col live"><b>📞 مكالمة شغالة دلوقتي</b><p class="mute">${r.party.people.map(esc).join('، ')}</p>${r.party.full ? '<p>المكالمة كاملة</p>' : `<div class="row"><button class="btn grow" data-a="party" data-id="${id}" data-name="${esc(r.name)}">انضم صوت</button><button class="btn soft grow" data-a="party" data-id="${id}" data-name="${esc(r.name)}" data-video="1">انضم فيديو</button></div>`}</div>` : ''}<div class="msgs">${r.item ? `<div class="card col" style="background:var(--card)"><button class="btn soft" data-a="item" data-id="${r.item}">شوف الإعلان</button>${SAFE}</div>` : ''}${r.messages.length ? r.messages.map((m) => msgRow(m, true)).join('') : '<p class="empty">ابدأ الكلام برسالة.</p>'}</div>`, bar: chatBar(`data-room="${id}"`) };
+    async room(route) {
+      const { id } = route, r = await call('room', { id, ...(route.at ? { at: route.at } : {}) });
+      return { title: r.name, state: 0, bottom: !route.at, after: () => lv().lit(route), right: `${r.item ? '' : `<button class="ico" data-a="party" data-id="${id}" data-name="${esc(r.name)}" aria-label="مكالمة جماعية">${icon('phone')}</button><button class="ico" data-a="party" data-id="${id}" data-name="${esc(r.name)}" data-video="1" aria-label="مكالمة فيديو جماعية">${icon('video')}</button>`}<button class="ico" data-a="roomInfo" data-id="${id}" aria-label="${r.item ? 'خيارات المحادثة' : 'أعضاء الجروب'}">${icon(r.item ? 'more' : 'groups')}</button>`,
+        html: `${r.party ? `<div class="card col live"><b>📞 مكالمة شغالة دلوقتي</b><p class="mute">${r.party.people.map(esc).join('، ')}</p>${r.party.full ? '<p>المكالمة كاملة</p>' : `<div class="row"><button class="btn grow" data-a="party" data-id="${id}" data-name="${esc(r.name)}">انضم صوت</button><button class="btn soft grow" data-a="party" data-id="${id}" data-name="${esc(r.name)}" data-video="1">انضم فيديو</button></div>`}</div>` : ''}${lv().talk(route, r, 'ابدأ الكلام برسالة.', r.item ? `<div class="card col" style="background:var(--card)"><button class="btn soft" data-a="item" data-id="${r.item}">شوف الإعلان</button>${SAFE}</div>` : '')}`, bar: chatBar(`data-room="${id}"`) };
     },
     async roomInfo({ id }) {
       const r = await call('room', { id });
       return { title: r.item ? 'المحادثة' : 'الجروب', html: `<div class="list"><div class="card col"><h2>${esc(r.name)}</h2><p class="mute">الأعضاء: ${num(r.people.length)}</p>${r.mine && !r.item ? `<div class="row"><button class="btn grow" data-a="addPeople" data-id="${id}">ضيف أصحاب</button><button class="btn soft grow" data-a="renameRoom" data-id="${id}" data-name="${esc(r.name)}">غيّر الاسم</button></div>` : ''}</div>
         ${r.people.map((u) => person(u, r.mine && !r.item && u.id !== me().id ? `<button class="btn soft" data-a="dropPerson" data-id="${u.id}" data-room="${id}" data-name="${esc(u.name)}">شيله</button>` : '')).join('')}
-        <button class="btn bad" data-a="leaveRoom" data-id="${id}">${r.item ? 'امسح المحادثة من عندي' : 'اخرج من الجروب'}</button></div>` };
+        <button class="btn soft" data-a="findMsgs">${icon('search')}دوّر في المحادثة</button><button class="btn bad" data-a="leaveRoom" data-id="${id}">${r.item ? 'امسح المحادثة من عندي' : 'اخرج من الجروب'}</button></div>` };
     },
     async answers() { const a = await call('answers'); return { title: 'سؤال اليوم', html: `<div class="list"><div class="card"><p class="big">💡 ${esc(a.question)}</p></div><div class="col" id="posts">${posts(a.posts, 'لسه محدش جاوب. ابدأ إنت.', false)}</div></div>` }; },
     async events() {

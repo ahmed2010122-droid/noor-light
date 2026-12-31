@@ -184,3 +184,17 @@ dialog .composer{padding:8px 0 0}dialog .composer textarea{min-height:120px}
 .coms[hidden]{display:none}
 a.callme{text-decoration:none;color:inherit;min-height:60px}a.callme bdi{font-weight:700;font-size:19px;color:var(--link)}
 .dua{font-size:21px;line-height:2.1}
+
+/* levels, pinned messages, and the line that shows a page is on its way */
+.medal{display:inline-flex;gap:6px;align-items:center;background:rgb(255 201 60/.18);color:#FFE3A0;border-radius:99px;padding:4px 14px;font-weight:600;font-size:14px;min-height:34px}
+.lv{float:left;font-size:13px;font-weight:500;color:var(--mute)}
+.lamp{background:var(--deep);color:#fff;text-align:center;align-items:center}.lamp .emo{font-size:52px;line-height:1.1}.lamp h2{margin:0;color:var(--light)}
+.meter{width:100%;height:12px;border-radius:99px;background:rgb(255 255 255/.18);overflow:hidden}.meter i{display:block;height:100%;background:var(--light);border-radius:99px;min-width:12px}
+.earn .full td{color:var(--mute)}.board .row{width:100%;text-align:start;padding:4px 6px;border-radius:12px}.board .mine{background:rgb(255 201 60/.22)}.board .n{min-width:22px;text-align:center;color:var(--mute)}
+.steps p{display:flex;gap:10px;align-items:center;opacity:.55}.steps .done{opacity:1}.steps b{flex:1}.rise{text-align:center}.rise .big{font-size:64px;line-height:1.2}
+.pinned{position:sticky;top:0;z-index:2;display:flex;align-items:center;background:var(--card);border-bottom:1px solid var(--line);padding:4px 14px}.pinned>button:first-child{flex:1;min-width:0;text-align:start;padding:6px 0}.pinned b{display:block;font-size:13px;color:var(--link)}.pinned span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.older{align-self:center;min-height:40px;font-size:14px}.found{text-align:start;overflow-wrap:anywhere}
+.lit{animation:lit 2.4s}@keyframes lit{0%,60%{box-shadow:0 0 0 4px var(--light)}100%{box-shadow:0 0 0 4px transparent}}
+#app.busy::before{content:"";position:fixed;top:0;inset-inline:0;height:3px;z-index:50;background:linear-gradient(90deg,transparent,var(--light),transparent);background-size:50% 100%;background-repeat:no-repeat;animation:go 1s linear infinite}@keyframes go{from{background-position:-100% 0}to{background-position:200% 0}}
+@media(prefers-reduced-motion:reduce){.lit,#app.busy::before{animation:none}.lit{outline:3px solid var(--light)}#app.busy::before{background-size:100% 100%}}
+.daychip{align-self:center;font-size:12.5px;color:var(--mute);background:var(--card);border-radius:99px;padding:3px 14px;margin:6px 0}

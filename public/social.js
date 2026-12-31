@@ -1,5 +1,5 @@
 // The page side of: replies and reactions in chat, who is here, saving, sharing and editing posts, @names, and the games.
-export function createSocialUI({ call, media, esc, num, icon, av, modal, menu, ask, toast, go, reload, draw, back, me, posts, person, report, $, memo, stack }) {
+export function createSocialUI({ call, media, esc, num, icon, av, modal, menu, ask, toast, go, reload, draw, back, me, posts, person, report, $, memo, stack, lv }) {
   const MARK = { love: '❤️', laugh: '😂', wow: '😮', sad: '😢', light: '💡', ok: '👍' };
   const label = (m) => m.text || { image: '📷 صورة', voice: '🎤 رسالة صوتية', post: '📌 منشور' }[m.type] || 'رسالة';
 
@@ -9,11 +9,14 @@ export function createSocialUI({ call, media, esc, num, icon, av, modal, menu, a
   const below = (m) => m.marks?.length ? `<span class="marks">${m.marks.map((k) => `<span class="${k.mine ? 'mine' : ''}">${MARK[k.kind]}${k.n > 1 ? num(k.n) : ''}</span>`).join('')}</span>` : '';
   const replying = () => memo.re ? `<div class="replying row"><span class="grow"><b>بترد على ${esc(memo.re.name)}</b><br><span class="mute clip1">${esc(memo.re.text)}</span></span><button type="button" class="ico" data-a="noRe" aria-label="إلغاء الرد">${icon('close')}</button></div>` : '';
   async function messageMenu(el, id, inRoom) {
-    const box = el.closest('.msg'), mine = !!el.dataset.mine, d = modal(`<form method="dialog" class="col" style="gap:2px"><div class="markrow">${Object.entries(MARK).map(([k, e]) => `<button value="m:${k}" aria-label="تفاعل ${e}">${e}</button>`).join('')}</div><button class="item" value="re">رد على الرسالة</button>${mine ? '<button class="item" value="del">حذف من عند الكل</button>' : ''}<button class="item" value="hide">حذف من عندي بس</button>${mine ? '' : '<button class="item" value="report">بلاغ عن الرسالة</button>'}<button class="item mute" value="">إلغاء</button></form>`);
+    const box = el.closest('.msg'), mine = !!el.dataset.mine, words = box.querySelector(':scope > .text')?.textContent ?? '', d = modal(`<form method="dialog" class="col" style="gap:2px"><div class="markrow">${Object.entries(MARK).map(([k, e]) => `<button value="m:${k}" aria-label="تفاعل ${e}">${e}</button>`).join('')}</div><button class="item" value="re">رد على الرسالة</button><button class="item" value="pin">${$(`.pinned [data-id="${id}"]`) ? 'شيل التثبيت' : 'ثبّت الرسالة فوق'}</button>${words ? '<button class="item" value="copy">انسخ الكلام</button>' : ''}${mine && words && Date.now() - Number(box.dataset.at) < 3500000 ? '<button class="item" value="edit">عدّل الرسالة</button>' : ''}${mine ? '<button class="item" value="del">حذف من عند الكل</button>' : ''}<button class="item" value="hide">حذف من عندي بس</button>${mine ? '' : '<button class="item" value="report">بلاغ عن الرسالة</button>'}<button class="item mute" value="">إلغاء</button></form>`);
     const k = await new Promise((r) => d.addEventListener('close', () => r(d.returnValue)));
     if (k.startsWith('m:')) { await call(inRoom ? 'markRoomMessage' : 'markMessage', { id, kind: k.slice(2) }); await reload(); }
     if (k === 're') { memo.re = { id, name: mine ? 'نفسك' : box.dataset.name || $('header h1')?.firstChild?.textContent.trim() || 'صاحبك', text: box.dataset.text || 'رسالة' }; await reload(); $('#msg')?.focus(); }
     if (k === 'hide' && await ask('تحذف الرسالة من عندك؟ هتفضل ظاهرة عند غيرك.', 'حذف')) { await call(inRoom ? 'hideRoomMessage' : 'hideMessage', { id }); toast('الرسالة اتحذفت من عندك'); await reload(); }
+    if (k === 'pin') { await call('pinMessage', { id, room: inRoom }); await reload(); }
+    if (k === 'copy') { try { await navigator.clipboard.writeText(words); toast('الكلام اتنسخ'); } catch { toast('المتصفح مانع النسخ'); } }
+    if (k === 'edit') lv().editForm(id, inRoom, words);
     if (k === 'report') await report(inRoom ? 'room' : 'message', id);
     if (k === 'del' && await ask(inRoom ? 'تحذف الرسالة؟ هتتمسح من عند الكل.' : 'تحذف الرسالة؟ هتتمسح من عندك ومن عند صاحبك.', 'حذف')) { await call(inRoom ? 'deleteRoomMessage' : 'deleteMessage', { id }); await reload(); }
   }

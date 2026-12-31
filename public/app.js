@@ -3,6 +3,7 @@ import { createCalls } from './calls.js';
 import { createParty } from './party.js';
 import { createMoreUI } from './more.js';
 import { createSocialUI } from './social.js';
+import { createLevelsUI } from './levels.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
@@ -153,7 +154,7 @@ const screens = {
   async menu() {
     const line = (a, i, l) => `<button class="card row" data-a="${a}" style="text-align:start"><span class="ico">${icon(i)}</span><b class="grow">${l}</b></button>`;
     return { title: 'القائمة', html: `<div class="list"><button class="card row" data-a="profile" data-id="${me.id}" style="text-align:start">${av(me)}<span class="grow"><b class="who">${esc(me.name)}</b><br><span class="mute">افتح حسابي</span></span></button>
-      ${backend.demo ? '' : `<div class="doorgrid">${more.doorsList}</div>`}${line('spaces', 'groups', 'الجروبات والصفحات')}${line('browse', 'browse', 'تصفح منشورات وناس')}${backend.demo ? '' : line('saved', 'mark', 'المحفوظات') + line('invite', 'share', 'ادعي أصحابك')}${line('settings', 'gear', 'الإعدادات')}<a class="card row callme" href="about.html"><span class="ico">${icon('lamp')}</span><b class="grow">عن نور لايت وإزاي تستخدمه</b></a>${backend.demo || me.admin ? '' : line('help', 'send', 'راسل الإدارة')}${backend.demo ? '' : '<button class="btn soft" data-a="logout">تسجيل الخروج</button>'}</div>` };
+      ${backend.demo ? '' : `<div class="doorgrid">${more.doorsList}</div>`}${line('spaces', 'groups', 'الجروبات والصفحات')}${line('browse', 'browse', 'تصفح منشورات وناس')}${backend.demo ? '' : line('levels', 'lamp', `نقاطي ومستواي${me.level ? `<span class="lv">${me.level.icon} ${esc(me.level.name)}، ${num(me.points)}</span>` : ''}`) + line('saved', 'mark', 'المحفوظات') + line('invite', 'share', 'ادعي أصحابك')}${line('settings', 'gear', 'الإعدادات')}<a class="card row callme" href="about.html"><span class="ico">${icon('lamp')}</span><b class="grow">عن نور لايت وإزاي تستخدمه</b></a>${backend.demo || me.admin ? '' : line('help', 'send', 'راسل الإدارة')}${backend.demo ? '' : '<button class="btn soft" data-a="logout">تسجيل الخروج</button>'}</div>` };
   },
   async browse() {
     return { root: true, title: 'تصفح', html: `<div class="list">${backend.demo ? '' : more.shortcuts}${searchBox(memo.find, 'دوّر على ناس وجروبات ومنشورات')}<div class="col" id="results">${await results.browse(memo.find)}</div></div>` };
@@ -180,15 +181,15 @@ const screens = {
     me.chats = list.filter((c) => c.unread).length;
     return { root: true, title: 'المحادثات', right: `${backend.demo ? '' : '<button class="btn" data-a="newRoom">جروب</button>'}<button class="btn" data-a="friends">محادثة</button>`, html: list.length ? `<div>${list.map((c) => `<button class="chatrow ${c.unread ? 'new' : ''}" data-a="${c.room ? 'room' : 'chat'}" data-id="${c.id}"><span class="face">${av(c)}${c.room ? '' : social.dot(c.id)}</span><span class="grow"><b>${esc(c.name)}</b>${c.room ? `<span class="mute"> ${c.item ? 'إعلان' : 'جروب'}</span>` : ''}<p>${c.mine ? 'إنت: ' : c.who ? esc(c.who) + ': ' : ''}${esc(c.text || { image: 'صورة', voice: 'رسالة صوتية', post: 'منشور' }[c.type] || (c.room ? 'لسه مفيش رسايل' : ''))}</p></span><span style="text-align:end"><span class="mute">${ago(c.created)}</span>${c.unread ? `<br><span class="count" style="display:inline-block">${num(c.unread)}</span>` : ''}</span></button>`).join('')}</div>` : '<p class="empty">لسه مفيش محادثات. اختار صاحب وابدأ الكلام.</p>' };
   },
-  async chat({ id }) {
-    const c = await call('chat', { user: id });
-    return { title: c.user.name, left: av(c.user), titleTo: id, state: c.canSend ? id : 0, here: c.here, bottom: true, right: (c.friend ?? c.canSend) && !backend.demo ? `<button class="ico" data-a="ring" data-id="${id}" aria-label="مكالمة صوتية">${icon('phone')}</button><button class="ico" data-a="ring" data-id="${id}" data-video="1" aria-label="مكالمة فيديو">${icon('video')}</button>` : '', after: () => { peers.set(id, c.user); }, html: `<div class="msgs">${c.messages.length ? c.messages.map((m) => msgRow(m)).join('') : '<p class="empty">ابدأ المحادثة برسالة.</p>'}</div>`,
+  async chat(route) {
+    const { id } = route, c = await call('chat', { user: id, ...(route.at ? { at: route.at } : {}) });
+    return { title: c.user.name, left: av(c.user), titleTo: id, state: c.canSend ? id : 0, here: c.here, bottom: !route.at, right: (backend.demo ? '' : lv.finder) + ((c.friend ?? c.canSend) && !backend.demo ? `<button class="ico" data-a="ring" data-id="${id}" aria-label="مكالمة صوتية">${icon('phone')}</button><button class="ico" data-a="ring" data-id="${id}" data-video="1" aria-label="مكالمة فيديو">${icon('video')}</button>` : ''), after: () => { peers.set(id, c.user); lv.lit(route); }, html: lv.talk(route, c, 'ابدأ المحادثة برسالة.'),
       bar: c.canSend ? chatBar(`data-id="${id}"`) : '<p class="mute" style="text-align:center">الرسايل بين الأصحاب بس.</p>' };
   },
   async profile({ id }) {
     const u = await call('profile', { id: id ?? me.id });
     return { root: !id, title: u.mine ? 'حسابي' : u.name, right: u.mine ? `<button class="ico" data-a="settings" aria-label="الإعدادات">${icon('gear')}</button>` : `<button class="ico" data-a="userMenu" data-id="${u.id}" aria-label="خيارات">${icon('more')}</button>`,
-      html: `<div class="hero">${av(u, 'big')}<h1>${esc(u.name)}</h1><bdi class="mute">@${esc(u.username)}</bdi>${u.bio ? `<p class="text">${esc(u.bio)}</p>` : ''}${u.birth ? `<p class="mute">🎂 ${more.birthText(u.birth)}</p>` : ''}
+      html: `<div class="hero">${av(u, 'big')}<h1>${esc(u.name)}</h1><bdi class="mute">@${esc(u.username)}</bdi>${lv.medal(u.level)}${u.bio ? `<p class="text">${esc(u.bio)}</p>` : ''}${u.birth ? `<p class="mute">🎂 ${more.birthText(u.birth)}</p>` : ''}
         <div class="row">${u.mine ? `<button class="btn" data-a="editProfile">تعديل الحساب</button><button class="btn soft" data-a="friends">أصحابي ${num(u.friends)}</button>${backend.demo ? '' : '<button class="btn soft" data-a="saved">المحفوظات</button><button class="btn soft" data-a="invite">ادعي أصحابك</button>'}` : `${u.username === 'noor-light' ? '' : relation(u)}${u.relation === 'friend' ? `<button class="btn" data-a="chat" data-id="${u.id}">رسالة</button>` : ''}`}</div></div>
       <div class="list">${u.relation === 'friend' ? `<label class="card">${esc(u.name)} في دايرة<select data-circle="${u.id}">${Object.entries({ '': 'من غير دايرة', ...CIRCLES }).map(([k, v]) => `<option value="${k}" ${u.circle === k ? 'selected' : ''}>${v}</option>`).join('')}</select><span class="mute">الدايرة بتحدد مين يشوف منشوراتك، والاختيار ده مش بيظهر لحد غيرك.</span></label>` : ''}
       <div class="col" id="posts">${posts(u.posts, u.mine ? 'لسه منشرتش حاجة.' : 'مفيش منشورات متاحة ليك.')}</div></div>` };
@@ -263,10 +264,10 @@ const results = {
 };
 
 // ---- photos and voice in chat ----
-const msgRow = (m, room) => `<div class="msg ${m.mine ? 'me' : ''}" data-text="${esc(social.label(m).slice(0, 120))}" data-name="${esc(room && !m.mine ? m.name : '')}">${room && !m.mine ? `<button class="from" data-a="profile" data-id="${m.user}">${esc(m.name)}</button>` : ''}${social.above(m)}${social.shared(m)}${bubble(m)}${social.below(m)}<small>${Date.now() - m.created > 86400000 ? ago(m.created) + '، ' : ''}${clock(m.created)}${m.mine && m.seen ? '، اتشافت' : ''}${backend.demo ? '' : `<button class="flag" data-a="${room ? 'roomMessageMenu' : 'messageMenu'}" data-id="${m.id}" ${m.mine ? 'data-mine="1"' : ''} aria-label="خيارات الرسالة">${icon('more')}</button>`}</small></div>`;
+const msgRow = (m, room) => `<div class="msg ${m.mine ? 'me' : ''}" data-mid="${m.id}" data-at="${m.created}" data-text="${esc(social.label(m).slice(0, 120))}" data-name="${esc(room && !m.mine ? m.name : '')}">${room && !m.mine ? `<button class="from" data-a="profile" data-id="${m.user}">${esc(m.name)}</button>` : ''}${social.above(m)}${social.shared(m)}${bubble(m)}${social.below(m)}<small>${clock(m.created)}${m.edited ? '، اتعدلت' : ''}${m.mine && m.seen ? '، اتشافت' : ''}${backend.demo ? '' : `<button class="flag" data-a="${room ? 'roomMessageMenu' : 'messageMenu'}" data-id="${m.id}" ${m.mine ? 'data-mine="1"' : ''} aria-label="خيارات الرسالة">${icon('more')}</button>`}</small></div>`;
 // `to` says who receives it: data-id for a friend, data-room for a group.
 const chatBar = (to) => `${social.replying()}<form class="send chatbar" data-f="message" ${to}>${backend.demo ? '' : `<label class="ico" title="صورة">${icon('photo')}<input type="file" accept="image/*" data-chatpic aria-label="ابعت صورة"></label>`}<input name="text" id="msg" maxlength="2000" autocomplete="off" placeholder="اكتب رسالة" aria-label="رسالة">${backend.demo ? '' : `<button type="button" class="btn mic" data-a="record" ${to} aria-label="رسالة صوتية">${icon('mic')}</button>`}<button class="btn go" aria-label="إرسال">${icon('send')}</button></form>`;
-const sendTo = async ({ dataset: d }, x) => { if (memo.re) x.re = memo.re.id; const r = await (d.room ? call('roomSend', { room: Number(d.room), ...x }) : call('send', { user: Number(d.id), ...x })); memo.re = null; return r; };
+const sendTo = async ({ dataset: d }, x) => { if (memo.re) x.re = memo.re.id; const at = stack.at(-1); delete at.at; delete at.old; const r = await (d.room ? call('roomSend', { room: Number(d.room), ...x }) : call('send', { user: Number(d.id), ...x })); memo.re = null; return r; };
 const mmss = (s) => num(Math.floor(s / 60)) + ':' + num(Math.floor(s % 60)).padStart(2, '٠');
 const bubble = (m) => (m.type === 'image' ? `<button class="chatpic" data-a="zoom" data-id="${esc(m.media)}" aria-label="افتح الصورة"><img src="${esc(backend.media(m.media))}" alt="صورة في المحادثة"></button>`
   : m.type === 'voice' ? `<span class="voice" data-voice="${esc(m.media)}" data-secs="${m.secs}"><button class="ico" data-a="voice" data-id="${esc(m.media)}" aria-label="شغّل الرسالة الصوتية">${icon('play')}</button><i><b></b></i><time>${mmss(m.secs)}</time></span>` : '') + (m.text ? `<span class="text">${rich(m.text)}</span>` : '');
@@ -322,13 +323,19 @@ function drawNav() {
 }
 async function draw({ keep = false, scroll, end = false } = {}) {
   if (!keep) memo.re = null; const route = stack.at(-1), t = ++ticket;
-  let v;
+  // The main pages come back at once as they were, then the fresh ones take their place.
+  const key = !keep && stack.length === 1 && KEPT.includes(route.name) ? route.name + (route.name === 'home' ? memo.circle : '') : '', old = key && kept.get(key); if (old) paint(old, { scroll });
+  const slow = keep || old ? 0 : setTimeout(() => app.classList.add('busy'), 150); let v;
   try { v = await screens[route.name](route); } catch (e) {
-    if (e.status === 401) return gate();
+    if (e.status === 401 || t !== ticket) clearTimeout(slow); if (e.status === 401) return gate();
     if (t !== ticket) return;
-    v = { title: 'نور لايت', root: stack.length === 1, html: `<div class="empty"><p>${esc(e.message)}</p><br><button class="btn" data-a="retry">جرّب تاني</button></div>` };
+    v = { failed: true, title: 'نور لايت', root: stack.length === 1, html: `<div class="empty"><p>${esc(e.message)}</p><br><button class="btn" data-a="retry">جرّب تاني</button></div>` };
   }
-  if (t !== ticket) return; v.root = stack.length === 1;
+  if (t !== ticket) return void clearTimeout(slow); clearTimeout(slow); app.classList.remove('busy'); v.root = stack.length === 1; if (key && v.html && !v.failed) kept.set(key, v);
+  paint(v, old ? { keep: true } : { keep, scroll, end });
+}
+const KEPT = ['home', 'chats', 'friends', 'notes', 'menu'], kept = new Map();
+function paint(v, { keep = false, scroll, end = false }) {
   const main = $('#main'), y = keep && main ? main.scrollTop : scroll ?? 0, typed = keep ? $('#msg')?.value : '', focused = document.activeElement?.id === 'msg';
   const atEnd = main && main.scrollHeight - main.scrollTop - main.clientHeight < 80;
   app.innerHTML = `${demoBar()}<header id="top">${v.root ? '' : `<button class="ico" data-a="back" aria-label="رجوع">${icon('back')}</button>`}${v.brand ? LOGO : v.left ?? ''}
@@ -360,12 +367,12 @@ const goes = { game: 'game', room: 'room', event: 'event', chat: 'chat', post: '
 window.noorGo = (name, id) => { if (!me || calls.active()) return; document.querySelectorAll('dialog[open]').forEach((d) => d.close()); if (goes[name] && Number.isSafeInteger(id) && id > 0) go(goes[name], { id }).catch(() => {}); };
 window.noorToken = (token) => { if (me) backend.auth('device', { token }).catch(() => {}); };
 const phoneReady = () => { try { window.NoorPhone?.ready(); } catch { /* an older app */ } };
-async function refreshMe() { me = await call('me'); drawNav(); }
+async function refreshMe() { me = await call('me'); drawNav(); lv.rise(me); }
 
 // ---- sign in ----
 const LEGAL = '<a href="terms.html" target="_blank">شروط الاستخدام</a> و<a href="privacy.html" target="_blank">سياسة الخصوصية</a>';
 function gate(mode = 'login', login = '') {
-  ticket++; calls.stop(); hush(); playing = null; me = null; memo.mail = ''; backend.stop(); const up = mode === 'signup';
+  ticket++; kept.clear(); app.classList.remove('busy'); calls.stop(); hush(); playing = null; me = null; memo.mail = ''; backend.stop(); const up = mode === 'signup';
   if (mode === 'forgot' || mode === 'reset') {
     app.innerHTML = `<main class="gate"><h1>نور لايت</h1><form class="col" data-f="${mode}" data-login="${esc(login)}"><h2>${mode === 'forgot' ? 'نسيت كلمة السر' : 'كلمة سر جديدة'}</h2>
       ${mode === 'forgot' ? '<p class="mute">هنبعتلك كود على الإيميل المتأكد في حسابك.</p><label>رقم الجوال أو الإيميل أو اسم المستخدم<input name="login" dir="ltr" maxlength="120" autocapitalize="none" spellcheck="false" autocomplete="username" required></label><button class="btn wide">ابعت الكود</button>'
@@ -615,9 +622,10 @@ const F = {
   async message(f, v) { if (!v.text.trim()) return; await sendTo(f, { text: v.text }); f.reset(); await draw(); $('#msg')?.focus(); },
 };
 
-const more = createMoreUI({ rich, party, hush: () => hush(), call, media: backend.media, esc, num, icon, av, ago, modal, ask, menu, toast, go, reload, back: () => H.back(), me: () => me, posts, person, chatBar, msgRow, searchBox, report, uploadPick, photoButton, $, memo });
-const social = createSocialUI({ call, media: backend.media, esc, num, icon, av, modal, menu, ask, toast, go, reload, draw, back: () => H.back(), me: () => me, posts, person, report, $, memo, stack: () => stack });
-Object.assign(screens, more.screens); Object.assign(results, more.results); Object.assign(H, more.H); Object.assign(F, more.F); Object.assign(screens, social.screens); Object.assign(H, social.H); Object.assign(F, social.F);
+const more = createMoreUI({ lv: () => lv, rich, party, hush: () => hush(), call, media: backend.media, esc, num, icon, av, ago, modal, ask, menu, toast, go, reload, back: () => H.back(), me: () => me, posts, person, chatBar, msgRow, searchBox, report, uploadPick, photoButton, $, memo });
+const social = createSocialUI({ call, media: backend.media, esc, num, icon, av, modal, menu, ask, toast, go, reload, draw, back: () => H.back(), me: () => me, posts, person, report, $, memo, stack: () => stack, lv: () => lv });
+const lv = createLevelsUI({ call, esc, num, icon, av, ago, modal, toast, go, reload, stack: () => stack, me: () => me, msgRow, $ }); go.redraw = (o) => draw(o);
+Object.assign(screens, more.screens); Object.assign(results, more.results); Object.assign(H, more.H); Object.assign(F, more.F); Object.assign(screens, social.screens); Object.assign(H, social.H); Object.assign(F, social.F); Object.assign(screens, lv.screens); Object.assign(H, lv.H); Object.assign(F, lv.F);
 
 async function guard(fn, el) {
   if (el?.dataset.busy) return; if (el) el.dataset.busy = 1;

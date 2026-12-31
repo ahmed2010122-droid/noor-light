@@ -48,7 +48,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 let a, b, c, boss;
 
 
-test('the pages have no syntax errors', () => { for (const f of ['app.js', 'calls.js', 'party.js', 'social.js', 'backend.js', 'more.js', 'stories.js', 'useful.js', 'faith.js']) assert.equal(spawnSync(process.execPath, ['--check', path.join(import.meta.dirname, 'public', f)]).status, 0, f); });
+test('the pages have no syntax errors', () => { for (const f of ['app.js', 'calls.js', 'party.js', 'social.js', 'backend.js', 'more.js', 'stories.js', 'useful.js', 'faith.js', 'levels.js']) assert.equal(spawnSync(process.execPath, ['--check', path.join(import.meta.dirname, 'public', f)]).status, 0, f); });
 
 test('accounts', async () => {
   a = await join('aaa'); b = await join('bbb'); c = await join('ccc'); boss = await join('boss');
@@ -528,4 +528,25 @@ test('download page', async () => {
 test('legal pages and backup', async () => {
   for (const f of ['privacy.html', 'terms.html']) { const t = await (await fetch(base + f)).text(); assert.ok(t.includes('&#60;b&#62;x') && t.includes('a@b.c') && !t.includes('{{')); }
   assert.ok(fs.readdirSync(path.join(dir, 'backup')).some((f) => /^noor-\d\.db$/.test(f)));
+});
+test('finding, pinning and correcting messages', async () => {
+  const a = await join('find_a'), b = await join('find_b'), c = await join('find_c'); await befriend(a, b);
+  for (let i = 0; i < 60; i++) await a.do('send', { user: b.id, text: i === 2 ? 'المفتاح 100% تحت الباب' : `كلام ${i}` });
+  const got = await b.do('findMessages', { user: a.id, q: 'المفتاح' }); assert.equal(got.length, 1); assert.equal((await b.do('findMessages', { user: a.id, q: '0% ت' })).length, 1); assert.equal((await b.do('findMessages', { user: a.id, q: '%%' })).length, 0); assert.deepEqual(await c.do('findMessages', { user: a.id, q: 'المفتاح' }), []); const id = got[0].id;
+  let page = await b.do('chat', { user: a.id }); assert.equal(page.messages.length, 50); assert.ok(page.older && !page.newer); assert.ok(!page.messages.some((m) => m.id === id)); const old = await b.do('chat', { user: a.id, before: page.messages[0].id }); assert.equal(old.messages.length, 10); assert.ok(!old.older); page = await b.do('chat', { user: a.id, at: id }); assert.ok(page.newer && page.messages.some((m) => m.id === id));
+  await b.do('pinMessage', { id }); assert.equal((await a.do('chat', { user: b.id })).pin.id, id); await c.no(404, 'pinMessage', { id }); await b.no(404, 'editMessage', { id, text: 'x' });
+  await a.do('editMessage', { id, text: 'المفتاح مع الحارس' }); const now = (await b.do('chat', { user: a.id, at: id })).messages.find((m) => m.id === id); assert.equal(now.text, 'المفتاح مع الحارس'); assert.ok(now.edited); await b.do('hideMessage', { id }); assert.equal((await b.do('chat', { user: a.id })).pin, null); assert.equal((await b.do('findMessages', { user: a.id, q: 'المفتاح' })).length, 0); assert.ok((await a.do('chat', { user: b.id })).pin);
+  await a.do('deleteMessage', { id }); assert.equal((await a.do('chat', { user: b.id })).pin, null);
+  await a.do('send', { user: b.id, text: 'كلام وحش' }); const bad = (await b.do('chat', { user: a.id })).messages.at(-1).id; await b.do('report', { kind: 'message', ref: bad }); await a.no(400, 'editMessage', { id: bad, text: 'كلام حلو' });
+  const { id: room } = await a.do('createRoom', { name: 'ش', users: [b.id] }); await b.do('roomSend', { room, text: 'الميعاد الجمعة' }); const m = (await a.do('room', { id: room })).messages[0].id; await a.do('pinMessage', { id: m, room: true }); assert.equal((await b.do('room', { id: room })).pin.id, m); assert.equal((await a.do('findMessages', { room, q: 'الجمعة' })).length, 1); await c.no(404, 'findMessages', { room, q: 'الجمعة' }); await c.no(404, 'pinMessage', { id: m, room: true }); await a.no(404, 'editMessage', { id: m, room: true, text: 'x' }); await b.do('deleteRoomMessage', { id: m }); assert.equal((await a.do('room', { id: room })).pin, null);
+});
+test('points have a daily limit and only friends see the ranking', async () => {
+  const a = await join('lev_a'), b = await join('lev_b'), c = await join('lev_c'); await befriend(a, b); const p0 = (await a.do('me')).points; assert.equal(p0, 5);
+  for (let i = 0; i < 5; i++) await a.do('createPost', { text: 'x' + i, audience: 'public' }); assert.equal((await a.do('me')).points, p0 + 30);
+  const post = (await a.do('profile', { id: a.id })).posts[0].id; await a.do('like', { id: post }); assert.equal((await a.do('me')).points, p0 + 30); await b.do('like', { id: post }); assert.equal((await a.do('me')).points, p0 + 31); await b.do('visit'); await b.do('visit'); assert.equal((await b.do('me')).points, 10);
+  const r = await b.do('levels'); assert.deepEqual(r.board.map((u) => u.id), [a.id, b.id]); assert.equal(r.level.name, 'شرارة'); assert.ok(!(await c.do('levels')).board.some((u) => u.id === a.id)); const seen = await c.do('profile', { id: a.id }); assert.equal(seen.level.n, 1); assert.equal(seen.points, undefined);
+});
+test('page files are compressed and kept by the phone until a new version', async () => {
+  const home = await (await fetch(base)).text(), src = /src="(v\/[0-9a-f]{12}\/app\.js)"/.exec(home)[1], r = await fetch(base + src, { headers: { 'accept-encoding': 'br' } }); assert.equal(r.headers.get('content-encoding'), 'br'); assert.match(r.headers.get('cache-control'), /immutable/); assert.match(await r.text(), /createLevelsUI/);
+  const old = await fetch(base + src.replace(/[0-9a-f]{12}/, '0'.repeat(12))); assert.equal(old.headers.get('cache-control'), 'no-cache'); const again = await fetch(base + 'app.js', { headers: { 'if-none-match': r.headers.get('etag') } }); assert.equal(again.status, 304); assert.equal((await fetch(base + 'v/' + '0'.repeat(12) + '/../server.js')).status, 404);
 });

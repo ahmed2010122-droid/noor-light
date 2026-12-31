@@ -2,6 +2,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { pipeline } from 'node:stream/promises';
@@ -350,6 +351,9 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const files = new Map(fs.readdirSync(PUBLIC).map((f) => ['/' + f, path.join(PUBLIC, f)]));
 // Changes whenever a page file changes, so open apps know to load the new version.
 const VERSION = [...files.values()].sort().reduce((h, f) => h.update(fs.readFileSync(f)), crypto.createHash('sha256')).digest('hex').slice(0, 12);
+// Page files live in memory, already compressed. Under /v/<version>/ a phone keeps them for good, because a new version has a new address.
+const PACKED = new Map(), pack = (file) => { let p = PACKED.get(file); if (!p) { const raw = fs.readFileSync(file), type = TYPES[path.extname(file)] || 'application/octet-stream', small = /^(text|application\/(manifest|xml)|image\/svg)/.test(type); p = { raw, type, tag: '"' + crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16) + '"', br: small ? zlib.brotliCompressSync(raw) : null, gzip: small ? zlib.gzipSync(raw) : null }; PACKED.set(file, p); } return p; };
+const HOME = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8').replace(/(src|href)="((?:app|theme|backend|calls|party|more|social|stories|faith|useful|levels)\.js|style\.css)"/g, `$1="v/${VERSION}/$2"`);
 files.set('/', path.join(PUBLIC, 'index.html'));
 files.set('/app', path.join(PUBLIC, 'install.html')); // the short address people share
 // The privacy and terms pages carry the owner's name and contact from the settings.
@@ -404,12 +408,14 @@ const server = http.createServer(async (req, res) => {
       return core.mayOpen(me, url.slice(7)) ? await sendMedia(req, res, url.slice(7)) : res.writeHead(404).end();
     }
     if (legal.has(url)) { res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache' }); return res.end(legal.get(url)); }
-    if ((TRIAL || !MUST) && (url === '/' || url === '/index.html')) { res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache' }); return res.end(fs.readFileSync(files.get('/'), 'utf8').replace('<body>', `<body${TRIAL ? ' data-trial' : ''}${MUST ? '' : ' data-nomail'}>`)); }
-    const file = files.get(url);
+    if (url === '/' || url === '/index.html') { res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache' }); return res.end(TRIAL || !MUST ? HOME.replace('<body>', `<body${TRIAL ? ' data-trial' : ''}${MUST ? '' : ' data-nomail'}>`) : HOME); }
+    const lasting = /^\/v\/([0-9a-f]{12})(\/[\w.-]+)$/.exec(url), file = files.get(lasting?.[2] ?? url);
     if (!file) return res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('الصفحة مش موجودة');
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': file.endsWith('.woff2') ? 'public, max-age=31536000' : 'no-cache' });
-    if (req.method === 'HEAD') return res.end();
-    fs.createReadStream(file).pipe(res);
+    const p = pack(file), ok = String(req.headers['accept-encoding'] ?? ''), how = p.br && /\bbr\b/.test(ok) ? 'br' : p.gzip && /\bgzip\b/.test(ok) ? 'gzip' : null;
+    const head = { ETag: p.tag, 'Cache-Control': lasting?.[1] === VERSION || file.endsWith('.woff2') ? 'public, max-age=31536000, immutable' : 'no-cache', ...(p.br ? { Vary: 'Accept-Encoding' } : {}) };
+    if (String(req.headers['if-none-match'] ?? '').replace(/^W\//, '') === p.tag) return res.writeHead(304, head).end();
+    const out = how ? p[how] : p.raw; res.writeHead(200, { 'Content-Type': p.type, 'Content-Length': out.length, ...head, ...(how ? { 'Content-Encoding': how } : {}) });
+    res.end(req.method === 'HEAD' ? undefined : out);
   } catch (e) {
     if (!(e instanceof AppError)) console.error(new Date().toISOString(), url, e);
     if (!res.headersSent) json(e instanceof AppError ? e.status : 500, { error: e instanceof AppError ? e.message : 'حصل خطأ، جرّب تاني' });

@@ -47,7 +47,7 @@ export function createSocial({ db, tx, U, user, other, blocked, areFriends, note
   const today = () => { const d = dayOf(now()); return Array.from({ length: ASK }, (_, n) => { const q = QUIZ[(d * ASK + n) % QUIZ.length], turn = (d * 7 + n * 3) % 4; const [right, ...rest] = q.slice(1), o = [...rest]; o.splice(turn, 0, right); return { text: q[0], options: o, right: turn }; }); };
   const score = (id) => db.get('SELECT coalesce(SUM(ok),0) n FROM quiz WHERE user=? AND day>?', id, dayOf(now()) - 7).n;
 
-  return {
+  const api = {
     dress, extras, mention, isHere, friendsHere,
     columns: (me) => `p.edited, EXISTS(SELECT 1 FROM saves v WHERE v.post=p.id AND v.user=${me}) AS saved, (SELECT group_concat(media) FROM (SELECT media FROM shots WHERE post=p.id ORDER BY n)) AS shots`,
     shotsOf: (id) => db.all('SELECT media FROM shots WHERE post=?', id).map((s) => s.media),
@@ -87,14 +87,15 @@ export function createSocial({ db, tx, U, user, other, blocked, areFriends, note
       play(me, a) {
         const g = game(me, a.id), c = Number.isInteger(a.cell) ? a.cell : -1; if (g.over) fail(400, 'اللعبة خلصت'); if (!g.mine) fail(400, 'مش دورك'); if (c < 0 || c > 8 || g.board[c] !== '.') fail(400, 'المربع ده مش فاضي');
         const board = g.board.slice(0, c) + g.me + g.board.slice(c + 1), won = LINES.some((l) => l.every((i) => board[i] === g.me)), full = !board.includes('.');
-        db.run('UPDATE games SET board=?, turn=?, winner=?, moved=? WHERE id=?', board, g.user.id, won ? me : full ? 0 : null, now(), g.id); emit(g.user.id, 'game'); push(g.user.id, { kind: 'game', name: `${user(me).name} لعب، دورك`, ref: g.id, tag: 'game:' + g.id }); return game(me, g.id);
+        db.run('UPDATE games SET board=?, turn=?, winner=?, moved=? WHERE id=?', board, g.user.id, won ? me : full ? 0 : null, now(), g.id); if (won) api.earn(me, 'win'); emit(g.user.id, 'game'); push(g.user.id, { kind: 'game', name: `${user(me).name} لعب، دورك`, ref: g.id, tag: 'game:' + g.id }); return game(me, g.id);
       },
       quitGame(me, { id }) { const g = game(me, id); if (g.over) return; db.run('UPDATE games SET winner=?, moved=? WHERE id=?', g.user.id, now(), g.id); emit(g.user.id, 'game'); },
       quiz(me) { const day = dayOf(now()), n = db.get('SELECT COUNT(*) n FROM quiz WHERE user=? AND day=?', me, day).n, q = today()[n]; return { n, of: ASK, right: db.get('SELECT coalesce(SUM(ok),0) n FROM quiz WHERE user=? AND day=?', me, day).n, question: q ? { text: q.text, options: q.options } : null }; },
       answerQuiz(me, a) {
         const day = dayOf(now()), n = db.get('SELECT COUNT(*) n FROM quiz WHERE user=? AND day=?', me, day).n, q = today()[n]; if (!q) fail(400, 'خلصت أسئلة النهارده'); if (a.n !== n) fail(409, 'السؤال ده اتجاوب'); const c = Number.isInteger(a.choice) ? a.choice : -1; if (c < 0 || c > 3) fail(400, 'اختار إجابة');
-        db.run('INSERT INTO quiz(user,day,n,ok) VALUES(?,?,?,?)', me, day, n, c === q.right ? 1 : 0); return { ok: c === q.right, right: q.right };
+        db.run('INSERT INTO quiz(user,day,n,ok) VALUES(?,?,?,?)', me, day, n, c === q.right ? 1 : 0); if (c === q.right) api.earn(me, 'quiz'); return { ok: c === q.right, right: q.right };
       },
     },
   };
+  return api;
 }

@@ -72,9 +72,9 @@ export function createMore({ db, tx, U, user, other, blocked, areFriends, note, 
       FROM room_members m JOIN rooms r ON r.id=m.room LEFT JOIN room_messages x ON x.id=(SELECT MAX(x.id) FROM room_messages x WHERE x.room=r.id AND ${roomSql(me)}) LEFT JOIN users w ON w.id=x.user
       WHERE m.user=${me} ORDER BY created DESC`),
     room(me, a) {
-      const r = room(me, a.id), messages = db.all(`SELECT x.id, x.user, x.user=${me} AS mine, x.re, x.post, x.text, x.media, x.type, x.secs, x.created, u.name, u.avatar FROM room_messages x JOIN users u ON u.id=x.user WHERE x.room=? AND ${roomSql(me)} ORDER BY x.id DESC LIMIT 60`, r.id).reverse();
+      const r = room(me, a.id), top = api.upTo('room_messages x', `x.room=? AND ${roomSql(me)}`, [r.id], a), messages = db.all(`SELECT x.id, x.user, x.user=${me} AS mine, x.re, x.post, x.text, x.media, x.type, x.secs, x.created, x.edited, u.name, u.avatar FROM room_messages x JOIN users u ON u.id=x.user WHERE x.room=? AND ${roomSql(me)} AND x.id<? ORDER BY x.id DESC LIMIT 60`, r.id, top).reverse();
       if (messages.length) db.run('UPDATE room_members SET seen=max(seen,?) WHERE room=? AND user=?', messages.at(-1).id, r.id, me);
-      return { id: r.id, name: r.name, item: r.item, mine: r.owner === me, people: people(r.id), messages: dress(me, messages, true), party: inside(r.id) ? { people: partyList(inside(r.id), 0).map((u) => u.name), full: inside(r.id).people.size >= PARTY } : null };
+      return { id: r.id, name: r.name, item: r.item, mine: r.owner === me, people: people(r.id), pin: api.pinOf(me, r.id), older: messages.length === 60, newer: a.at != null && top < Number.MAX_SAFE_INTEGER, messages: dress(me, messages, true), party: inside(r.id) ? { people: partyList(inside(r.id), 0).map((u) => u.name), full: inside(r.id).people.size >= PARTY } : null };
     },
     createRoom(me, a) {
       const name = text(a.name, 60, 'اسم الجروب');
@@ -192,7 +192,7 @@ export function createMore({ db, tx, U, user, other, blocked, areFriends, note, 
     },
   };
 
-  return {
+  const api = {
     actions,
     unreadRooms: (me) => db.get(`SELECT COUNT(*) n FROM room_members m WHERE m.user=${me} AND EXISTS(SELECT 1 FROM room_messages x WHERE x.room=m.room AND x.id>m.seen AND x.user<>${me} AND ${roomSql(me)})`).n,
     // Options, votes and my vote for the polls in a list of posts.
@@ -208,7 +208,7 @@ export function createMore({ db, tx, U, user, other, blocked, areFriends, note, 
     remove(kind, ref) { if (kind === 'item') removeItem(ref); else if (kind === 'event') db.run('DELETE FROM events WHERE id=?', ref); else { const m = db.get('SELECT * FROM room_messages WHERE id=?', ref); if (m) { db.run('DELETE FROM room_messages WHERE id=?', ref); drop(m.media); tell(m.room); } } },
     closed(kind, ref) { if (kind === 'room' && db.get('SELECT 1 x FROM room_messages WHERE id=? AND gone=1', ref)) this.remove(kind, ref); },
     // Before an account goes, its groups pass to someone else and their other files stay.
-    room, people,
+    room, people, tell,
     leaving(id) { for (const r of db.all('SELECT r.* FROM rooms r JOIN room_members m ON m.room=r.id WHERE m.user=?', id)) leave(r, id); },
     upkeep() {
       const t = now(), year = new Date(t).getUTCFullYear(), hour = new Date(t + 3 * HOUR).getUTCHours();
@@ -220,4 +220,5 @@ export function createMore({ db, tx, U, user, other, blocked, areFriends, note, 
         if (!db.get("SELECT 1 x FROM notes WHERE user=? AND kind='soon' AND ref=?", e.who, e.id)) note(e.who, e.user, 'soon', e.id);
     },
   };
+  return api;
 }
