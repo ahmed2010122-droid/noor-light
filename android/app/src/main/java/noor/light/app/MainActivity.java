@@ -76,7 +76,13 @@ public class MainActivity extends Activity {
     web.addJavascriptInterface(new Phone(), "NoorPhone");
     Notices.channels(this);
     keepTarget(getIntent());
-    setContentView(web);
+    if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::leave);
+    android.widget.FrameLayout box = new android.widget.FrameLayout(this); box.setBackgroundColor(0xFF0B3B36); box.addView(web);
+    if (Build.VERSION.SDK_INT >= 35) box.setOnApplyWindowInsetsListener((v, all) -> {
+      android.graphics.Insets i = all.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+      v.setPadding(i.left, i.top, i.right, i.bottom); return android.view.WindowInsets.CONSUMED;
+    });
+    setContentView(box);
     if (!signedIn(FIRST) && signedIn(SECOND)) host = SECOND;
     web.loadUrl("https://" + host + "/");
   }
@@ -118,7 +124,8 @@ public class MainActivity extends Activity {
     picking = null;
   }
 
-  @Override public void onBackPressed() {
+  @Override public void onBackPressed() { leave(); }
+  private void leave() {
     web.evaluateJavascript("window.noorBack ? noorBack() : false", new ValueCallback<String>() {
       @Override public void onReceiveValue(String handled) { if ("true".equals(handled)) return;
         String at = web.getUrl();

@@ -15,14 +15,14 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.9' }
-      - run: mkdir -p ../out && set -o pipefail && gradle --no-daemon assembleRelease assembleDebug 2>&1 | tail -60 | tee ../out/build.txt
+        with: { gradle-version: '8.11.1' }
+      - run: mkdir -p ../out && set -o pipefail && gradle --no-daemon assembleRelease assembleDebug bundleRelease 2>&1 | tail -60 | tee ../out/build.txt
         working-directory: android
-      - run: cp android/app/build/outputs/apk/release/app-release-unsigned.apk out/
+      - run: cp android/app/build/outputs/apk/release/app-release-unsigned.apk android/app/build/outputs/bundle/release/app-release.aab out/
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         continue-on-error: true
-        with: { api-level: 34, target: google_apis, arch: x86_64, script: bash android/check.sh }
+        with: { api-level: 36, target: google_apis, arch: x86_64, script: bash android/check.sh }
       - if: always()
         run: |
           mkdir -p out && cd out && git init -q -b apk-build && git add -A
