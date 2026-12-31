@@ -159,8 +159,8 @@ const screens = {
     return { root: true, title: 'تصفح', html: `<div class="list">${backend.demo ? '' : more.shortcuts}${searchBox(memo.find, 'دوّر على ناس وجروبات ومنشورات')}<div class="col" id="results">${await results.browse(memo.find)}</div></div>` };
   },
   async reels() {
-    const list = await call('reels'); list.forEach((p) => memo.feed.set(p.id, p)); memo.reel ??= list.length || backend.demo ? 'people' : '0';
-    const chips = backend.demo ? '' : `<div class="chips" role="group" aria-label="مصدر الفيديوهات">${[['people', 'الناس'], ...more.SHORTS.map(([l], n) => [String(n), l])].map(([k, l]) => `<button data-a="reelTab" data-id="${k}" aria-pressed="${memo.reel === k}">${l}</button>`).join('')}</div>`;
+    const list = await call('reels'); list.forEach((p) => memo.feed.set(p.id, p)); memo.reel ??= backend.demo ? 'people' : 'mix';
+    const chips = backend.demo ? '' : `<div class="chips" role="group" aria-label="مصدر الفيديوهات">${[['mix', '🎲 منوع'], ['people', 'الناس'], ...more.SHORTS.map(([l], n) => [String(n), l])].map(([k, l]) => `<button data-a="reelTab" data-id="${k}" aria-pressed="${memo.reel === k}">${l}</button>`).join('')}</div>`;
     const body = memo.reel !== 'people' ? more.shorts(memo.reel) : list.length ? `<div class="reels" tabindex="0" aria-label="الفيديوهات">${list.map(reel).join('')}</div>` : '<p class="empty">لسه محدش نزّل لمحة. انزّل أول فيديو قصير، أو اتفرج على القنوات من فوق.</p>';
     return { root: true, title: 'لمحات', right: `<button class="btn" data-a="newReel">${icon('plus')}لمحة</button>`, after: () => { playReels(); more.runShorts(); }, html: `<div class="reelpage">${chips}${body}</div>` };
   },
@@ -204,7 +204,7 @@ const screens = {
     const list = await call('notes'); me.notes = 0;
     const say = { like: 'تفاعل مع منشورك', comment: 'علّق على منشورك', reply: 'رد على تعليقك', friendAsk: 'بعتلك طلب صداقة', friendOk: 'قبل طلب الصداقة', joinAsk: 'عايز ينضم لجروب', joinOk: 'قبل انضمامك لجروب', missed: 'اتصل بيك ومردتش', mention: 'ذكر اسمك في منشور', game: 'عايز يلعب معاك إكس أو', report: 'بعت بلاغ أو رسالة للإدارة', roomAdd: 'ضافك لجروب دردشة', coming: 'جاي مناسبتك', soon: 'مناسبته قربت', birthday: 'عيد ميلاده النهارده 🎂' };
     const opens = { like: 'post', comment: 'post', reply: 'post', friendAsk: 'profile', friendOk: 'profile', joinAsk: 'space', joinOk: 'space', missed: 'chat', mention: 'post', game: 'game', report: 'reports', roomAdd: 'room', coming: 'event', soon: 'event', birthday: 'profile' };
-    return { title: 'الإشعارات', html: list.length ? list.map((n) => `<button class="chatrow ${n.seen ? '' : 'new'}" data-a="${opens[n.kind]}" data-id="${n.kind === 'birthday' ? n.actor : n.ref}">${av(n, '', n.actor)}<span class="grow"><b>${esc(n.name)}</b> ${say[n.kind]}${n.spaceName ? ' ' + esc(n.spaceName) : ''}<br><span class="mute">${ago(n.created)}</span></span></button>`).join('') : '<p class="empty">مفيش إشعارات جديدة.</p>' };
+    return { title: 'الإشعارات', html: list.length ? list.map((n) => `<button class="chatrow ${n.seen ? '' : 'new'}" data-a="${opens[n.kind]}" data-id="${n.kind === 'birthday' ? n.actor : n.ref}">${av(n, '', n.actor)}<span class="grow"><b>${esc(n.name)}</b> ${say[n.kind]}${n.spaceName ? ' ' + esc(n.spaceName) : ''}<br><span class="mute">${ago(n.created)}</span></span></button>${n.waiting ? `<div class="asks"><button class="btn" data-a="friend" data-id="${n.actor}" data-act="add">قبول</button><button class="btn soft" data-a="friend" data-id="${n.actor}" data-act="remove">رفض</button></div>` : ''}`).join('') : '<p class="empty">مفيش إشعارات جديدة.</p>' };
   },
   async settings() {
     const [blocked, acc] = await Promise.all([call('blockedList'), backend.demo ? null : call('account')]);
@@ -318,7 +318,7 @@ const NAV = [['home', 'home', 'الرئيسية'], ['reels', 'reels', 'لمحا�
 const badge = (n) => n ? `<span class="dot">${num(Math.min(n, 99))}</span>` : '';
 function drawNav() {
   const cur = stack[0].name, el = $('#nav'); if (!el) return;
-  el.innerHTML = NAV.map(([k, i, l]) => `<button data-a="nav" data-id="${k}" aria-label="${l}${{ chats: me.chats, notes: me.notes }[k] ? '، فيه جديد' : ''}" title="${l}" ${cur === k ? 'aria-current="page"' : ''}>${icon(i)}${badge({ chats: me.chats, notes: me.notes }[k])}</button>`).join('');
+  el.innerHTML = NAV.map(([k, i, l]) => `<button data-a="nav" data-id="${k}" aria-label="${l}${{ chats: me.chats, notes: me.notes, friends: me.asks }[k] ? '، فيه جديد' : ''}" title="${l}" ${cur === k ? 'aria-current="page"' : ''}>${icon(i)}${badge({ chats: me.chats, notes: me.notes, friends: me.asks }[k])}</button>`).join('');
 }
 async function draw({ keep = false, scroll, end = false } = {}) {
   if (!keep) memo.re = null; const route = stack.at(-1), t = ++ticket;
@@ -405,7 +405,7 @@ async function enter() {
   if (me.mail === 'must') return void await confirmGate();
   stack = [{ name: 'home' }]; memo.feed.clear(); await draw();
   let timer; // several events close together cause one refresh
-  backend.listen((type) => { if (type.startsWith('version:')) { if (version && version !== type) { stale = true; renew(); } version = type; return; } if (type.startsWith('{')) { const m = JSON.parse(type); if (m.t === 'typing') return social.typing(m); hush(); return void calls.receive(m); } clearTimeout(timer); timer = setTimeout(() => { if (!me) return; refreshMe().catch(() => {}); const at = stack.at(-1).name; if ((type !== 'note' && (at === 'chat' || at === 'room')) || (at === 'chats' && type === 'message') || (type === 'game' && (at === 'game' || at === 'games'))) draw({ keep: true }); }, 150); });
+  backend.listen((type) => { if (type.startsWith('version:')) { if (version && version !== type) { stale = true; renew(); } version = type; return; } if (type.startsWith('{')) { const m = JSON.parse(type); if (m.t === 'typing') return social.typing(m); hush(); return void calls.receive(m); } clearTimeout(timer); timer = setTimeout(() => { if (!me) return; const had = me.asks, at = stack.at(-1).name; refreshMe().then(() => { if (me.asks > had) toast('وصلك طلب صداقة جديد'); }).catch(() => {}); if ((type !== 'note' && (at === 'chat' || at === 'room')) || (at === 'chats' && type === 'message') || (type === 'note' && (at === 'notes' || at === 'friends')) || (type === 'game' && (at === 'game' || at === 'games'))) draw({ keep: true }); }, 150); });
   phoneReady(); visit(); social.start();
 }
 

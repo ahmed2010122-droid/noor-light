@@ -371,6 +371,7 @@ test('the notification key survives copying on a phone', async () => {
 test('taking back a friend request', async () => {
   const a = await join('tb1'), b = await join('tb2'); await a.do('befriend', { user: b.id, act: 'add' });
   assert.deepEqual((await a.do('sentRequests')).map((u) => u.id), [b.id]); assert.equal((await b.do('sentRequests')).length, 0); assert.equal((await b.do('requests')).length, 1);
+  assert.deepEqual([(await b.do('me')).asks, (await a.do('me')).asks, (await b.do('notes'))[0].waiting], [1, 0, 1]);
   await a.do('befriend', { user: b.id, act: 'remove' });
   assert.equal((await a.do('sentRequests')).length, 0); assert.equal((await b.do('requests')).length, 0); assert.ok(!(await b.do('notes')).some((n) => n.kind === 'friendAsk'));
 });

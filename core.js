@@ -153,7 +153,8 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
       const u = user(me);
       return { ...u, quiet: db.get('SELECT quiet FROM users WHERE id=?', me).quiet, birth: db.get('SELECT birth FROM users WHERE id=?', me).birth,
         chats: db.get('SELECT COUNT(DISTINCT a) n FROM messages WHERE b=? AND seen=0 AND gone=0', me).n + more.unreadRooms(me),
-        notes: db.get('SELECT COUNT(*) n FROM notes WHERE user=? AND seen=0', me).n };
+        notes: db.get('SELECT COUNT(*) n FROM notes WHERE user=? AND seen=0', me).n,
+        asks: db.get("SELECT COUNT(*) n FROM friends f JOIN users u ON u.id=f.a WHERE f.b=? AND f.status='pending' AND u.banned=0", me).n };
     },
 
     // ---- posts ----
@@ -422,7 +423,8 @@ export function createCore(db, { emit = () => {}, push = () => false, dropMedia 
 
     // ---- notifications ----
     notes(me) {
-      const rows = db.all(`SELECT n.id, n.kind, n.ref, n.seen, n.created, u.id AS actor, u.name, u.avatar, (SELECT name FROM spaces s WHERE s.id=n.ref AND n.kind LIKE 'join%') AS spaceName
+      const rows = db.all(`SELECT n.id, n.kind, n.ref, n.seen, n.created, u.id AS actor, u.name, u.avatar, (SELECT name FROM spaces s WHERE s.id=n.ref AND n.kind LIKE 'join%') AS spaceName,
+          (n.kind='friendAsk' AND EXISTS(SELECT 1 FROM friends f WHERE f.a=n.actor AND f.b=n.user AND f.status='pending')) AS waiting
         FROM notes n JOIN users u ON u.id=n.actor WHERE n.user=? AND u.banned=0 ORDER BY n.id DESC LIMIT 60`, me);
       db.run('UPDATE notes SET seen=1 WHERE user=?', me);
       return rows;
