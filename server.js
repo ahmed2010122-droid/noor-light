@@ -346,7 +346,7 @@ async function sendMedia(req, res, id) {
   if (req.method === 'HEAD') return res.end();
   await pipeline(fs.createReadStream(file, { start, end }), res).catch(() => {});
 }
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.apk': 'application/vnd.android.package-archive', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.apk': 'application/vnd.android.package-archive', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8' };
 const files = new Map(fs.readdirSync(PUBLIC).map((f) => ['/' + f, path.join(PUBLIC, f)]));
 // Changes whenever a page file changes, so open apps know to load the new version.
 const VERSION = [...files.values()].sort().reduce((h, f) => h.update(fs.readFileSync(f)), crypto.createHash('sha256')).digest('hex').slice(0, 12);

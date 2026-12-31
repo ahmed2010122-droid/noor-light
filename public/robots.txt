@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://noor-light.ahmed-2010122.workers.dev/sitemap.xml
