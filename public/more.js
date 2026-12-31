@@ -1,4 +1,5 @@
 import { STORIES, FILMS } from './stories.js';
+import { NUMBERS, TIPS, CHECKED } from './useful.js';
 
 // Screens for group chats, polls, the question of the day, birthdays, events and the market.
 export function createMoreUI({ rich, party, hush, call, media, esc, num, icon, av, ago, modal, ask, menu, toast, go, reload, back, me, posts, person, chatBar, msgRow, searchBox, report, uploadPick, photoButton, $, memo }) {
@@ -26,7 +27,7 @@ export function createMoreUI({ rich, party, hush, call, media, esc, num, icon, a
       <button class="btn soft" data-a="answers">${t.answers ? `شوف الإجابات (${num(t.answers)})` : 'لسه مفيش إجابات'}</button></div>`;
   const shortcuts = '<button class="btn" data-a="news">📰 أخبار وفيديوهات</button><div class="row"><button class="btn soft grow" data-a="market">🛒 بيع وشراء</button><button class="btn soft grow" data-a="events">📅 مناسبات</button></div>';
   // The home page: a row that opens every section, then the story of the day and the newest items under the composer.
-  const doorsList = [['topicPage', 'sport', '⚽', 'كورة'], ['topicPage', 'news', '📰', 'أخبار'], ['topicPage', 'film', '🎬', 'أفلام'], ['topicPage', 'art', '🎤', 'فن'], ['games', '', '🎮', 'ألعاب'], ['topicPage', 'money', '💰', 'اقتصاد'], ['topicPage', 'story', '📖', 'قصص'], ['market', '', '🛒', 'بيع وشراء'], ['events', '', '📅', 'مناسبات'], ['newRoom', '', '💬', 'جروب جديد']].map(([a, id, e, l]) => `<button data-a="${a}" data-id="${id}"><span class="emo" aria-hidden="true">${e}</span>${l}</button>`).join('');
+  const doorsList = [['topicPage', 'sport', '⚽', 'كورة'], ['topicPage', 'news', '📰', 'أخبار'], ['topicPage', 'film', '🎬', 'أفلام'], ['topicPage', 'art', '🎤', 'فن'], ['games', '', '🎮', 'ألعاب'], ['topicPage', 'money', '💰', 'اقتصاد'], ['topicPage', 'story', '📖', 'قصص'], ['market', '', '🛒', 'بيع وشراء'], ['events', '', '📅', 'مناسبات'], ['newRoom', '', '💬', 'جروب جديد'], ['useful', '', '☎️', 'أرقام مهمة']].map(([a, id, e, l]) => `<button data-a="${a}" data-id="${id}"><span class="emo" aria-hidden="true">${e}</span>${l}</button>`).join('');
   const doors = `<div class="strip doors" tabindex="0" aria-label="أقسام التطبيق">${doorsList}</div>`;
   const dailyCards = () => { const s = storyOfDay(), f = filmOfDay(); return [['story', 'قصة اليوم', s[0], 2], ['film', 'حكاية فيلم', f[0], 1]].map(([k, l, t, c]) => `<button class="tale-card seen bg${c}" data-a="topicPage" data-id="${k}"><span class="words">${t}</span>${av({ id: 0, username: 'noor-light', name: 'نور لايت' })}<b>${l}</b></button>`).join(''); };
   const extras = (t) => { return `<div class="card col"><h2>▶ اتفرج هنا</h2>${watch(['sport', 'news', 'film'].map((k) => CHANNELS[k][0]))}</div>`
@@ -87,6 +88,13 @@ export function createMoreUI({ rich, party, hush, call, media, esc, num, icon, a
   };
 
   const screens = {
+    async useful() {
+      const c = memo.land ??= Intl.DateTimeFormat().resolvedOptions().timeZone === 'Africa/Cairo' ? 'eg' : 'sa';
+      return { title: 'أرقام ونصايح', html: `<div class="list"><div class="tabs" role="group" aria-label="البلد">${Object.entries(NUMBERS).map(([k, [l]]) => `<button data-a="land" data-id="${k}" aria-pressed="${c === k}">${l}</button>`).join('')}</div>
+        ${NUMBERS[c][1].map(([n, l, x]) => `<a class="card row callme" href="tel:${n}" data-a="dial" data-id="${n}"><span class="grow"><b>${l}</b>${x ? `<br><span class="mute">${x}</span>` : ''}</span><bdi dir="ltr">${n}</bdi>${icon('phone')}</a>`).join('')}
+        <p class="mute">اضغط على الرقم عشان تتصل من جوالك. الأرقام دي بتشتغل من جوه البلد نفسها. اتراجعت يوم ${CHECKED}، ولو لقيت رقم اتغير بلّغ الإدارة.</p>
+        <h2>نصايح للي عايش بره</h2>${TIPS.map(([t, x]) => `<article class="card"><h2>${t}</h2><p>${x}</p></article>`).join('')}</div>` };
+    },
     async news() {
       const t = memo.topic ??= 'sport', list = await call('topic', { topic: t }), s = t === 'story' ? storyOfDay() : t === 'film' && filmOfDay();
       return { title: 'أخبار وفيديوهات', html: `<div class="list"><div class="tabs slide" role="group" aria-label="الأقسام">${Object.entries(TOPICS).map(([k, l]) => `<button data-a="topic" data-id="${k}" aria-pressed="${t === k}">${l}</button>`).join('')}</div>
@@ -126,7 +134,10 @@ export function createMoreUI({ rich, party, hush, call, media, esc, num, icon, a
   };
 
   const H = {
-    news: () => go('news'), async topic(_, id) { memo.topic = id; await reload(); }, short(_, id) { const f = $('.shorts iframe'); if (f) step(f, Number(id) ? 'nextVideo' : 'previousVideo'); }, play(el) { return tv(el.dataset.name, `videoseries?list=UU${esc(el.dataset.id.slice(2))}&`); }, clip(_, n) { const l = memo.vids.list, x = l[Number(n)]; return tv(x.title, `${x.id}?autoplay=1&playlist=${[...l.slice(Number(n) + 1), ...l.slice(0, Number(n))].map((y) => y.id).join(',')}&`); }, topicPage(_, id) { memo.topic = id; return go('news'); },
+    useful: () => go('useful'),
+    // The Android app up to 1.3 does not open tel: links, so the number is copied there.
+    async dial(_, n) { if (!window.NoorPhone) return; try { await navigator.clipboard.writeText(n); toast(`الرقم ${n} اتنسخ. افتح الاتصال والصقه`); } catch { toast(`افتح الاتصال واكتب ${n}`); } },
+    async land(_, id) { memo.land = id; await reload(); }, news: () => go('news'), async topic(_, id) { memo.topic = id; await reload(); }, short(_, id) { const f = $('.shorts iframe'); if (f) step(f, Number(id) ? 'nextVideo' : 'previousVideo'); }, play(el) { return tv(el.dataset.name, `videoseries?list=UU${esc(el.dataset.id.slice(2))}&`); }, clip(_, n) { const l = memo.vids.list, x = l[Number(n)]; return tv(x.title, `${x.id}?autoplay=1&playlist=${[...l.slice(Number(n) + 1), ...l.slice(0, Number(n))].map((y) => y.id).join(',')}&`); }, topicPage(_, id) { memo.topic = id; return go('news'); },
     room: (_, id) => go('room', { id }), roomInfo: (_, id) => go('roomInfo', { id }), answers: () => go('answers'), events: () => go('events'), event: (_, id) => go('event', { id }), market: () => go('market'), item: (_, id) => go('item', { id }),
     async vote(el, id) { const p = await call('vote', { post: id, option: Number(el.dataset.option) }); memo.feed.set(id, p); el.closest('.poll').outerHTML = poll(p); },
     newPoll(el) { modal(`<form class="col" data-f="poll" ${el.dataset.id ? `data-space="${el.dataset.id}"` : ''}><h2>استطلاع رأي</h2><label>السؤال<input name="text" maxlength="300" autocomplete="off" required></label>${[1, 2, 3, 4].map((n) => `<label>اختيار ${num(n)}${n > 2 ? ' (لو محتاجه)' : ''}<input name="o${n}" maxlength="80" autocomplete="off" ${n < 3 ? 'required' : ''}></label>`).join('')}${el.dataset.id ? '' : '<label>مين يشوفه<select name="audience"><option value="friends">أصحابي</option><option value="public">كل الناس</option></select></label>'}<button class="btn">انشر</button></form>`); },

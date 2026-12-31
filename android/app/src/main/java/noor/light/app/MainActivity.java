@@ -42,7 +42,8 @@ public class MainActivity extends Activity {
       public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
         Uri u = r.getUrl();
         if (ours(u)) return false;
-        if ("https".equals(u.getScheme())) try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException e) { /* no browser */ }
+        if ("tel".equals(u.getScheme())) try { startActivity(new Intent(Intent.ACTION_DIAL, u)); } catch (ActivityNotFoundException e) { /* no dialler */ } // only shows the number, the person presses call
+        else if ("https".equals(u.getScheme())) try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException e) { /* no browser */ }
         return true;
       }
       @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { ready = false; }
