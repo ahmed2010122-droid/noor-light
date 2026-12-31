@@ -1,0 +1,69 @@
+import { DurableObject } from 'cloudflare:workers';
+import { openBook, SCHEMA, Bad } from './core.js';
+const enc = new TextEncoder(), hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join(''), rand = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
+const sha = async (s) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+async function derive(p, salt) { const k = await crypto.subtle.importKey('raw', enc.encode(p.normalize('NFKC')), 'PBKDF2', false, ['deriveBits']); return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(salt), iterations: 100000 }, k, 256)); }
+const hash = async (p) => { const s = rand(16); return s + ':' + await derive(p, s); };
+const same = (a, b) => { let d = a.length ^ b.length; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i % b.length); return d === 0; };
+const check = async (p, h) => { const [s, d] = String(h).split(':'); return same(await derive(p, s), d ?? ''); };
+const word = (v) => { const s = String(v ?? ''); if (s.length < 8 || s.length > 100) throw new Bad('كلمة السر لازم 8 حروف أو أكتر'); return s; };
+const uname = (v) => { const s = String(v ?? '').trim().toLowerCase(); if (!/^[a-z0-9._-]{3,30}$/.test(s)) throw new Bad('اسم الدخول بالإنجليزي، 3 حروف أو أكتر من غير مسافات'); return s; };
+const pname = (v) => { const s = String(v ?? '').trim(); if (!s || s.length > 60) throw new Bad('اكتب الاسم'); return s; };
+const WEEK = 14 * 86400000;
+
+export class Book extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env); const sql = ctx.storage.sql; sql.exec(SCHEMA); let deep = false;
+    const db = { all: (q, ...a) => sql.exec(q, ...a).toArray(), run: (q, ...a) => { sql.exec(q, ...a).toArray(); }, tx: (f) => { if (deep) return f(); deep = true; try { return ctx.storage.transactionSync(f); } finally { deep = false; } } };
+    this.db = db; this.book = openBook(db); this.tries = new Map();
+  }
+  one(q, ...a) { return this.db.all(q, ...a)[0]; }
+  async start(user) { const t = rand(32), now = Date.now(); this.db.run('DELETE FROM sessions WHERE until<?', now); this.db.run('INSERT INTO sessions VALUES(?,?,?)', await sha(t), user, now + WEEK); return t; }
+  slow(k) { const now = Date.now(), t = (this.tries.get(k) ?? []).filter((x) => now - x < 900000); if (t.length >= 8) throw new Bad('محاولات كتير. جرّب بعد ربع ساعة', 429); t.push(now); if (this.tries.size > 5000) this.tries.clear(); this.tries.set(k, t); }
+  empty() { return !this.one('SELECT 1 x FROM users'); }
+  async code(user) { const c = rand(10).toUpperCase().match(/.{4}/g).join('-'); this.db.run("INSERT OR REPLACE INTO settings(k,v) VALUES('code',?)", await sha(user + c)); return c; }
+
+  async ask(name, a, token, ip) {
+    try { return await this.go(name, a, token, ip); } catch (e) { if (e instanceof Bad || typeof e.code === 'number') return { code: e.code, error: e.message }; console.error(name, e.message); return { code: 500, error: 'حصلت مشكلة. جرّب تاني' }; }
+  }
+  async go(name, a, token, ip) {
+    if (name === 'state') { const u = await this.who(token); return { out: { empty: this.empty(), in: !!u } }; }
+    if (name === 'setup') {
+      if (!this.empty()) throw new Bad('البرنامج عليه حساب خلاص. ادخل بيه'); const n = pname(a.name), u = uname(a.username), company = String(a.company ?? '').trim().slice(0, 80), p = await hash(word(a.password)); if (!company) throw new Bad('اكتب اسم الشركة');
+      if (!this.empty()) throw new Bad('البرنامج عليه حساب خلاص. ادخل بيه'); const { id } = this.one("INSERT INTO users(name,username,pass,role) VALUES(?,?,?,'owner') RETURNING id", n, u, p); this.db.run("INSERT OR REPLACE INTO settings(k,v) VALUES('name',?)", company); return { out: { code: await this.code(u) }, token: await this.start(id) };
+    }
+    if (name === 'restore') { if (!this.empty()) throw new Bad('البرنامج فيه بيانات. الاسترجاع بيشتغل على برنامج جديد بس'); this.book.load(a.data); return { out: {} }; }
+    if (name === 'login') {
+      const u = String(a.username ?? '').trim().toLowerCase(); this.slow('u' + u); this.slow('i' + ip); const r = this.one('SELECT * FROM users WHERE username=?', u), ok = await check(String(a.password ?? ''), r?.pass ?? 'x:' + '0'.repeat(64)); if (!r || !ok || !r.active) throw new Bad('اسم الدخول أو كلمة السر غلط', 401); this.tries.delete('u' + u); return { out: {}, token: await this.start(r.id) };
+    }
+    if (name === 'recover') {
+      this.slow('recover'); const u = String(a.username ?? '').trim().toLowerCase(), r = this.one("SELECT * FROM users WHERE username=? AND role='owner'", u), c = String(a.code ?? '').toUpperCase().replace(/[^A-F0-9]/g, '').match(/.{1,4}/g)?.join('-') ?? '', saved = this.one("SELECT v FROM settings WHERE k='code'")?.v; if (!r || !saved || !same(await sha(u + c), saved)) throw new Bad('اسم الدخول أو كود الاسترجاع غلط', 401);
+      const p = await hash(word(a.password)); this.db.run('UPDATE users SET pass=? WHERE id=?', p, r.id); this.db.run('DELETE FROM sessions WHERE user=?', r.id); return { out: { code: await this.code(u) }, token: await this.start(r.id) };
+    }
+    const me = await this.who(token); if (!me) throw new Bad('ادخل بحسابك الأول', 401);
+    if (name === 'logout') { this.db.run('DELETE FROM sessions WHERE token=?', await sha(token)); return { out: {}, token: '' }; }
+    if (name === 'password') { this.slow('p' + me.id); if (!await check(String(a.old ?? ''), me.pass)) throw new Bad('كلمة السر الحالية غلط'); const p = await hash(word(a.password)); this.db.run('UPDATE users SET pass=? WHERE id=?', p, me.id); this.db.run('DELETE FROM sessions WHERE user=?', me.id); return { out: {}, token: await this.start(me.id) }; }
+    if (['users', 'user', 'backup', 'newCode'].includes(name)) {
+      if (me.role !== 'owner') throw new Bad('مش مسموحلك', 403); if (name === 'users') return { out: this.db.all('SELECT id,name,username,role,active FROM users ORDER BY id') }; if (name === 'backup') return { out: this.book.dump() }; if (name === 'newCode') return { out: { code: await this.code(me.username) } };
+      if (a.id) { const t = this.one('SELECT * FROM users WHERE id=?', Number(a.id)); if (!t || t.role === 'owner') throw new Bad('المستخدم مش موجود'); const role = ['accountant', 'staff'].includes(a.role) ? a.role : t.role, p = a.password ? await hash(word(a.password)) : t.pass; this.db.run('UPDATE users SET name=?,role=?,active=?,pass=? WHERE id=?', pname(a.name), role, a.active ? 1 : 0, p, t.id); if (!a.active || a.password || role !== t.role) this.db.run('DELETE FROM sessions WHERE user=?', t.id); return { out: {} }; }
+      const u = uname(a.username), n = pname(a.name), p = await hash(word(a.password)); if (this.one('SELECT 1 x FROM users WHERE username=?', u)) throw new Bad('اسم الدخول ده مستخدم'); this.db.run('INSERT INTO users(name,username,pass,role) VALUES(?,?,?,?)', n, u, p, ['accountant', 'staff'].includes(a.role) ? a.role : 'staff'); return { out: {} };
+    }
+    return { out: this.book.call({ id: me.id, name: me.name, role: me.role }, name, a) };
+  }
+  async who(token) { if (!token) return null; const s = this.one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user WHERE s.token=? AND s.until>? AND u.active=1', await sha(token), Date.now()); return s ?? null; }
+}
+
+const SAFE = { 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'", 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Strict-Transport-Security': 'max-age=31536000' };
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (!url.pathname.startsWith('/api/')) { const r = await env.ASSETS.fetch(req), h = new Headers(r.headers); for (const [k, v] of Object.entries(SAFE)) h.set(k, v); h.set('Cache-Control', /\.woff2$/.test(url.pathname) ? 'public, max-age=31536000' : 'no-cache'); return new Response(r.body, { status: r.status, headers: h }); }
+    const say = (o, status = 200, more = {}) => new Response(JSON.stringify(o), { status, headers: { ...SAFE, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...more } });
+    if (req.method !== 'POST' || req.headers.get('X-App') !== '1') return say({ error: 'طلب غير صحيح' }, 400);
+    const name = url.pathname.slice(5), text = await req.text(); if (text.length > (name === 'restore' ? 25e6 : 200000)) return say({ error: 'البيانات كبيرة زيادة' }, 413);
+    let a; try { a = JSON.parse(text || '{}'); } catch { return say({ error: 'طلب غير صحيح' }, 400); } if (!a || typeof a !== 'object' || Array.isArray(a)) return say({ error: 'طلب غير صحيح' }, 400);
+    const token = /(?:^|; )s=([a-f0-9]{64})/.exec(req.headers.get('Cookie') ?? '')?.[1] ?? '', r = await env.BOOK.get(env.BOOK.idFromName('main')).ask(name, a, token, req.headers.get('CF-Connecting-IP') ?? '');
+    if (r.error) return say({ error: r.error }, r.code);
+    return say(r.out ?? {}, 200, r.token == null ? {} : { 'Set-Cookie': `s=${r.token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${r.token ? WEEK / 1000 : 0}` });
+  },
+};
