@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { openBook, SCHEMA, Bad } from './core.js';
+import { openBook, SCHEMA, Bad, PERMS } from './core.js';
 const enc = new TextEncoder(), hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join(''), rand = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
 const sha = async (s) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
 async function derive(p, salt) { const k = await crypto.subtle.importKey('raw', enc.encode(p.normalize('NFKC')), 'PBKDF2', false, ['deriveBits']); return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(salt), iterations: 100000 }, k, 256)); }
@@ -8,6 +8,8 @@ const same = (a, b) => { let d = a.length ^ b.length; for (let i = 0; i < a.leng
 const check = async (p, h) => { const [s, d] = String(h).split(':'); return same(await derive(p, s), d ?? ''); };
 const word = (v) => { const s = String(v ?? ''); if (s.length < 8 || s.length > 100) throw new Bad('كلمة السر لازم 8 حروف أو أكتر'); return s; };
 const uname = (v) => { const s = String(v ?? '').trim().toLowerCase(); if (!/^[a-z0-9._-]{3,30}$/.test(s)) throw new Bad('اسم الدخول بالإنجليزي، 3 حروف أو أكتر من غير مسافات'); return s; };
+// Everything ticked, or nothing sent, is stored as '' and means all of it.
+const plist = (v) => { if (!Array.isArray(v)) return ''; const l = PERMS.filter((p) => v.includes(p)); return l.length === PERMS.length ? '' : JSON.stringify(l); };
 const pname = (v) => { const s = String(v ?? '').trim(); if (!s || s.length > 60) throw new Bad('اكتب الاسم'); return s; };
 const WEEK = 14 * 86400000;
 
@@ -49,11 +51,11 @@ export class Book extends DurableObject {
       this.db.run('UPDATE users SET username=?, pass=? WHERE id=?', u, p, me.id); this.tries.delete('p' + me.id); if (moved) this.book.log(me.name, `غيّر اسم الدخول من ${me.username} إلى ${u}`); this.db.run('DELETE FROM sessions WHERE user=?', me.id); return { out: { username: u, ...(moved ? { code: await this.code(u) } : {}) }, token: await this.start(me.id) }; // the recovery code is tied to the username
     }
     if (['users', 'user', 'backup', 'newCode'].includes(name)) {
-      if (me.role !== 'owner') throw new Bad('مش مسموحلك', 403); if (name === 'users') return { out: this.db.all('SELECT id,name,username,role,active FROM users ORDER BY id') }; if (name === 'backup') return { out: this.book.dump() }; if (name === 'newCode') return { out: { code: await this.code(me.username) } };
-      if (a.id) { const t = this.one('SELECT * FROM users WHERE id=?', Number(a.id)); if (!t || t.role === 'owner') throw new Bad('المستخدم مش موجود'); const role = ['accountant', 'staff'].includes(a.role) ? a.role : t.role, u = a.username ? uname(a.username) : t.username, p = a.password ? await hash(word(a.password)) : t.pass; if (this.taken(u, t.id)) throw new Bad('اسم الدخول ده مستخدم'); this.db.run('UPDATE users SET name=?,username=?,role=?,active=?,pass=? WHERE id=?', pname(a.name), u, role, a.active ? 1 : 0, p, t.id); this.book.log(me.name, `عدّل المستخدم ${t.username}${u !== t.username ? `، اسم الدخول بقى ${u}` : ''}`); if (!a.active || a.password || u !== t.username || role !== t.role) this.db.run('DELETE FROM sessions WHERE user=?', t.id); return { out: {} }; }
-      const u = uname(a.username), n = pname(a.name), p = await hash(word(a.password)); if (this.one('SELECT 1 x FROM users WHERE username=?', u)) throw new Bad('اسم الدخول ده مستخدم'); this.db.run('INSERT INTO users(name,username,pass,role) VALUES(?,?,?,?)', n, u, p, ['accountant', 'staff'].includes(a.role) ? a.role : 'staff'); this.book.log(me.name, `ضاف مستخدم ${u}`); return { out: {} };
+      if (me.role !== 'owner') throw new Bad('مش مسموحلك', 403); if (name === 'users') return { out: this.db.all('SELECT id,name,username,role,active,perms FROM users ORDER BY id').map((u) => ({ ...u, perms: u.perms ? JSON.parse(u.perms) : null })) }; if (name === 'backup') return { out: this.book.dump() }; if (name === 'newCode') return { out: { code: await this.code(me.username) } };
+      if (a.id) { const t = this.one('SELECT * FROM users WHERE id=?', Number(a.id)); if (!t || t.role === 'owner') throw new Bad('المستخدم مش موجود'); const role = ['accountant', 'staff'].includes(a.role) ? a.role : t.role, u = a.username ? uname(a.username) : t.username, p = a.password ? await hash(word(a.password)) : t.pass; if (this.taken(u, t.id)) throw new Bad('اسم الدخول ده مستخدم'); this.db.run('UPDATE users SET name=?,username=?,role=?,active=?,pass=?,perms=? WHERE id=?', pname(a.name), u, role, a.active ? 1 : 0, p, 'perms' in a ? plist(a.perms) : t.perms, t.id); this.book.log(me.name, `عدّل المستخدم ${t.username}${u !== t.username ? `، اسم الدخول بقى ${u}` : ''}`); if (!a.active || a.password || u !== t.username || role !== t.role) this.db.run('DELETE FROM sessions WHERE user=?', t.id); return { out: {} }; }
+      const u = uname(a.username), n = pname(a.name), p = await hash(word(a.password)); if (this.one('SELECT 1 x FROM users WHERE username=?', u)) throw new Bad('اسم الدخول ده مستخدم'); this.db.run('INSERT INTO users(name,username,pass,role,perms) VALUES(?,?,?,?,?)', n, u, p, ['accountant', 'staff'].includes(a.role) ? a.role : 'staff', plist(a.perms)); this.book.log(me.name, `ضاف مستخدم ${u}`); return { out: {} };
     }
-    return { out: this.book.call({ id: me.id, name: me.name, role: me.role }, name, a) };
+    return { out: this.book.call({ id: me.id, name: me.name, role: me.role, perms: me.perms ? JSON.parse(me.perms) : null }, name, a) };
   }
   async who(token) { if (!token) return null; const s = this.one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user WHERE s.token=? AND s.until>? AND u.active=1', await sha(token), Date.now()); return s ?? null; }
 }
