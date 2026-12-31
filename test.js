@@ -48,7 +48,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 let a, b, c, boss;
 
 
-test('the pages have no syntax errors', () => { for (const f of ['app.js', 'calls.js', 'party.js', 'social.js', 'backend.js', 'more.js', 'stories.js', 'useful.js']) assert.equal(spawnSync(process.execPath, ['--check', path.join(import.meta.dirname, 'public', f)]).status, 0, f); });
+test('the pages have no syntax errors', () => { for (const f of ['app.js', 'calls.js', 'party.js', 'social.js', 'backend.js', 'more.js', 'stories.js', 'useful.js', 'faith.js']) assert.equal(spawnSync(process.execPath, ['--check', path.join(import.meta.dirname, 'public', f)]).status, 0, f); });
 
 test('accounts', async () => {
   a = await join('aaa'); b = await join('bbb'); c = await join('ccc'); boss = await join('boss');
@@ -379,6 +379,7 @@ test('taking back a friend request', async () => {
 test('videos play inside the app, from YouTube only', async () => {
   assert.match((await fetch(base)).headers.get('content-security-policy'), /frame-src https:\/\/www\.youtube-nocookie\.com;/);
   const s = readFileSync('public/more.js', 'utf8'), ids = [...s.matchAll(/'(UC[^']+)'/g)].map((m) => m[1]); assert.ok(ids.length > 5); for (const i of ids) assert.match(i, /^UC[\w-]{22}$/); assert.ok(!s.includes('shorouknews'));
+  const { DUAS, LISTEN } = await import('./public/faith.js'); for (const [, , id] of Object.values(LISTEN).flat()) assert.match(id, /^(UC[\w-]{22}|PL[\w-]{32}|[\w-]{11})$/); for (const [, l] of DUAS) for (const d of l) assert.ok(d.length === 3 && d.every(Boolean));
   const { FILMS } = await import('./public/stories.js'); assert.equal(FILMS.length, 20);
 });
 

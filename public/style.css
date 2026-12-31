@@ -183,3 +183,4 @@ dialog.tv{width:min(720px,100vw);max-width:100vw;padding:12px}dialog.tv iframe{d
 dialog .composer{padding:8px 0 0}dialog .composer textarea{min-height:120px}
 .coms[hidden]{display:none}
 a.callme{text-decoration:none;color:inherit;min-height:60px}a.callme bdi{font-weight:700;font-size:19px;color:var(--link)}
+.dua{font-size:21px;line-height:2.1}
