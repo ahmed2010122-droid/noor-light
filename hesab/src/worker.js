@@ -20,6 +20,7 @@ export class Book extends DurableObject {
   one(q, ...a) { return this.db.all(q, ...a)[0]; }
   async start(user) { const t = rand(32), now = Date.now(); this.db.run('DELETE FROM sessions WHERE until<?', now); this.db.run('INSERT INTO sessions VALUES(?,?,?)', await sha(t), user, now + WEEK); return t; }
   slow(k) { const now = Date.now(), t = (this.tries.get(k) ?? []).filter((x) => now - x < 900000); if (t.length >= 8) throw new Bad('محاولات كتير. جرّب بعد ربع ساعة', 429); t.push(now); if (this.tries.size > 5000) this.tries.clear(); this.tries.set(k, t); }
+  taken(u, but = 0) { return this.one('SELECT 1 x FROM users WHERE username=? AND id<>?', u, but); }
   empty() { return !this.one('SELECT 1 x FROM users'); }
   async code(user) { const c = rand(10).toUpperCase().match(/.{4}/g).join('-'); this.db.run("INSERT OR REPLACE INTO settings(k,v) VALUES('code',?)", await sha(user + c)); return c; }
 
@@ -42,10 +43,14 @@ export class Book extends DurableObject {
     }
     const me = await this.who(token); if (!me) throw new Bad('ادخل بحسابك الأول', 401);
     if (name === 'logout') { this.db.run('DELETE FROM sessions WHERE token=?', await sha(token)); return { out: {}, token: '' }; }
-    if (name === 'password') { this.slow('p' + me.id); if (!await check(String(a.old ?? ''), me.pass)) throw new Bad('كلمة السر الحالية غلط'); const p = await hash(word(a.password)); this.db.run('UPDATE users SET pass=? WHERE id=?', p, me.id); this.db.run('DELETE FROM sessions WHERE user=?', me.id); return { out: {}, token: await this.start(me.id) }; }
+    if (name === 'self') return { out: { username: me.username } };
+    if (name === 'password') { // only the owner changes sign-ins: his own here, everyone else's from the users page
+      if (me.role !== 'owner') throw new Bad('صاحب الشغل بس اللي يغير اليوزر وكلمة المرور', 403); this.slow('p' + me.id); if (!await check(String(a.old ?? ''), me.pass)) throw new Bad('كلمة المرور الحالية غلط'); const u = a.username ? uname(a.username) : me.username, moved = u !== me.username; if (!moved && !a.password) throw new Bad('ما غيرتش حاجة'); const p = a.password ? await hash(word(a.password)) : me.pass; if (moved && this.taken(u, me.id)) throw new Bad('اسم الدخول ده مستخدم');
+      this.db.run('UPDATE users SET username=?, pass=? WHERE id=?', u, p, me.id); this.tries.delete('p' + me.id); if (moved) this.book.log(me.name, `غيّر اسم الدخول من ${me.username} إلى ${u}`); this.db.run('DELETE FROM sessions WHERE user=?', me.id); return { out: { username: u, ...(moved ? { code: await this.code(u) } : {}) }, token: await this.start(me.id) }; // the recovery code is tied to the username
+    }
     if (['users', 'user', 'backup', 'newCode'].includes(name)) {
       if (me.role !== 'owner') throw new Bad('مش مسموحلك', 403); if (name === 'users') return { out: this.db.all('SELECT id,name,username,role,active FROM users ORDER BY id') }; if (name === 'backup') return { out: this.book.dump() }; if (name === 'newCode') return { out: { code: await this.code(me.username) } };
-      if (a.id) { const t = this.one('SELECT * FROM users WHERE id=?', Number(a.id)); if (!t || t.role === 'owner') throw new Bad('المستخدم مش موجود'); const role = ['accountant', 'staff'].includes(a.role) ? a.role : t.role, p = a.password ? await hash(word(a.password)) : t.pass; this.db.run('UPDATE users SET name=?,role=?,active=?,pass=? WHERE id=?', pname(a.name), role, a.active ? 1 : 0, p, t.id); this.book.log(me.name, `عدّل صلاحية ${t.username}`); if (!a.active || a.password || role !== t.role) this.db.run('DELETE FROM sessions WHERE user=?', t.id); return { out: {} }; }
+      if (a.id) { const t = this.one('SELECT * FROM users WHERE id=?', Number(a.id)); if (!t || t.role === 'owner') throw new Bad('المستخدم مش موجود'); const role = ['accountant', 'staff'].includes(a.role) ? a.role : t.role, u = a.username ? uname(a.username) : t.username, p = a.password ? await hash(word(a.password)) : t.pass; if (this.taken(u, t.id)) throw new Bad('اسم الدخول ده مستخدم'); this.db.run('UPDATE users SET name=?,username=?,role=?,active=?,pass=? WHERE id=?', pname(a.name), u, role, a.active ? 1 : 0, p, t.id); this.book.log(me.name, `عدّل المستخدم ${t.username}${u !== t.username ? `، اسم الدخول بقى ${u}` : ''}`); if (!a.active || a.password || u !== t.username || role !== t.role) this.db.run('DELETE FROM sessions WHERE user=?', t.id); return { out: {} }; }
       const u = uname(a.username), n = pname(a.name), p = await hash(word(a.password)); if (this.one('SELECT 1 x FROM users WHERE username=?', u)) throw new Bad('اسم الدخول ده مستخدم'); this.db.run('INSERT INTO users(name,username,pass,role) VALUES(?,?,?,?)', n, u, p, ['accountant', 'staff'].includes(a.role) ? a.role : 'staff'); this.book.log(me.name, `ضاف مستخدم ${u}`); return { out: {} };
     }
     return { out: this.book.call({ id: me.id, name: me.name, role: me.role }, name, a) };
