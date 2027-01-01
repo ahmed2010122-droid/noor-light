@@ -15,6 +15,9 @@ const WEEK = 14 * 86400000;
 // A company's link carries this code; it also names the company's own private book.
 const newCode = () => rand(6).toUpperCase().match(/.{4}/g).join('-');
 const okCode = (c) => /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(c);
+// The modules a reseller can open to a company. Empty (legacy) means all open. POS needs sales under it.
+export const FEATS = ['sale', 'pos', 'buy', 'stock', 'hr', 'job', 'cost', 'book', 'view'];
+const cleanFeats = (a) => { let s = [...new Set((Array.isArray(a) ? a : String(a ?? '').split(',')).map((x) => String(x).trim()).filter((x) => FEATS.includes(x)))]; if (s.includes('pos') && !s.includes('sale')) s.push('sale'); return s.join(','); };
 
 export class Book extends DurableObject {
   constructor(ctx, env) {
@@ -32,9 +35,10 @@ export class Book extends DurableObject {
   async code(user) { const c = rand(10).toUpperCase().match(/.{4}/g).join('-'); this.setSetting('code', await sha(user + c)); return c; }
 
   // ---- called by the worker only (never from the public /api path), so the reseller stays in control ----
-  provision(name) { this.setSetting('provisioned', '1'); if (this.setting('active') == null) this.setSetting('active', '1'); const n = String(name ?? '').trim().slice(0, 80); if (n && !this.setting('name')) this.setSetting('name', n); return { ok: true }; }
+  provision(name, features) { this.setSetting('provisioned', '1'); if (this.setting('active') == null) this.setSetting('active', '1'); const n = String(name ?? '').trim().slice(0, 80); if (n && !this.setting('name')) this.setSetting('name', n); if (features != null) this.setSetting('features', String(features)); return { ok: true }; }
   setActive(on) { this.setSetting('active', on ? '1' : '0'); if (!on) this.db.run('DELETE FROM sessions'); return { ok: true }; }
-  info() { return { name: this.setting('name') ?? '', active: this.setting('active') !== '0', setup: !this.empty(), users: this.one('SELECT COUNT(*) n FROM users')?.n ?? 0, seen: Number(this.setting('seen') ?? 0) }; }
+  setFeatures(features) { this.setSetting('features', String(features ?? '')); return { ok: true }; }
+  info() { return { name: this.setting('name') ?? '', active: this.setting('active') !== '0', features: this.setting('features') ?? '', setup: !this.empty(), users: this.one('SELECT COUNT(*) n FROM users')?.n ?? 0, seen: Number(this.setting('seen') ?? 0) }; }
   async destroy() { await this.ctx.storage.deleteAll(); this.ctx.storage.sql.exec(SCHEMA); return { ok: true }; }
 
   async ask(name, a, token, ip) {
@@ -77,11 +81,11 @@ export class Book extends DurableObject {
 const HUB_SCHEMA = `
 CREATE TABLE IF NOT EXISTS admins(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, username TEXT NOT NULL UNIQUE, pass TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER NOT NULL, until INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS companies(code TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS companies(code TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, features TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);`;
 
 export class Hub extends DurableObject {
-  constructor(ctx, env) { super(ctx, env); const sql = ctx.storage.sql; sql.exec(HUB_SCHEMA); this.db = { all: (q, ...a) => sql.exec(q, ...a).toArray(), run: (q, ...a) => { sql.exec(q, ...a).toArray(); } }; this.tries = new Map(); }
+  constructor(ctx, env) { super(ctx, env); const sql = ctx.storage.sql; sql.exec(HUB_SCHEMA); if (!sql.exec("SELECT 1 x FROM pragma_table_info('companies') WHERE name='features'").toArray().length) sql.exec("ALTER TABLE companies ADD COLUMN features TEXT NOT NULL DEFAULT ''"); this.db = { all: (q, ...a) => sql.exec(q, ...a).toArray(), run: (q, ...a) => { sql.exec(q, ...a).toArray(); } }; this.tries = new Map(); }
   one(q, ...a) { return this.db.all(q, ...a)[0]; }
   empty() { return !this.one('SELECT 1 x FROM admins'); }
   slow(k) { const now = Date.now(), t = (this.tries.get(k) ?? []).filter((x) => now - x < 900000); if (t.length >= 8) throw new Bad('محاولات كتير. جرّب بعد ربع ساعة', 429); t.push(now); this.tries.set(k, t); }
@@ -102,8 +106,9 @@ export class Hub extends DurableObject {
     if (name === 'logout') { this.db.run('DELETE FROM sessions WHERE token=?', await sha(token)); return { out: {}, token: '' }; }
     if (name === 'self') return { out: { username: me.username } };
     if (name === 'password') { this.slow('p' + me.id); if (!await check(String(a.old ?? ''), me.pass)) throw new Bad('كلمة المرور الحالية غلط'); const u = a.username ? uname(a.username) : me.username, moved = u !== me.username; if (!moved && !a.password) throw new Bad('ما غيرتش حاجة'); if (moved && this.one('SELECT 1 x FROM admins WHERE username=? AND id<>?', u, me.id)) throw new Bad('اسم الدخول ده مستخدم'); const p = a.password ? await hash(word(a.password)) : me.pass; this.db.run('UPDATE admins SET username=?,pass=? WHERE id=?', u, p, me.id); this.db.run('DELETE FROM sessions WHERE user=?', me.id); return { out: { username: u, ...(moved ? { code: await this.code(u) } : {}) }, token: await this.start(me.id) }; }
-    if (name === 'companies') return { out: this.db.all('SELECT code,name,active,created FROM companies ORDER BY created DESC').map((c) => ({ ...c, active: !!c.active })) };
-    if (name === 'createCompany') { const n = String(a.name ?? '').trim().slice(0, 80); if (!n) throw new Bad('اكتب اسم الشركة'); if (this.db.all('SELECT 1 x FROM companies').length >= 2000) throw new Bad('وصلت للحد الأقصى من الشركات'); let code; do { code = newCode(); } while (this.one('SELECT 1 x FROM companies WHERE code=?', code)); this.db.run('INSERT INTO companies(code,name,created) VALUES(?,?,?)', code, n, Date.now()); return { out: { code, name: n } }; }
+    if (name === 'companies') return { out: this.db.all('SELECT code,name,active,features,created FROM companies ORDER BY created DESC').map((c) => ({ ...c, active: !!c.active })) };
+    if (name === 'createCompany') { const n = String(a.name ?? '').trim().slice(0, 80); if (!n) throw new Bad('اكتب اسم الشركة'); if (this.db.all('SELECT 1 x FROM companies').length >= 2000) throw new Bad('وصلت للحد الأقصى من الشركات'); const feats = a.features == null ? FEATS.join(',') : cleanFeats(a.features); if (!feats) throw new Bad('اختار ميزة واحدة على الأقل للشركة'); let code; do { code = newCode(); } while (this.one('SELECT 1 x FROM companies WHERE code=?', code)); this.db.run('INSERT INTO companies(code,name,features,created) VALUES(?,?,?,?)', code, n, feats, Date.now()); return { out: { code, name: n, features: feats } }; }
+    if (name === 'setFeatures') { if (!this.one('SELECT 1 x FROM companies WHERE code=?', a.code)) throw new Bad('الشركة مش موجودة'); const feats = cleanFeats(a.features); if (!feats) throw new Bad('اختار ميزة واحدة على الأقل'); this.db.run('UPDATE companies SET features=? WHERE code=?', feats, a.code); return { out: { features: feats } }; }
     if (name === 'renameCompany') { const n = String(a.name ?? '').trim().slice(0, 80); if (!n) throw new Bad('اكتب الاسم'); if (!this.one('SELECT 1 x FROM companies WHERE code=?', a.code)) throw new Bad('الشركة مش موجودة'); this.db.run('UPDATE companies SET name=? WHERE code=?', n, a.code); return { out: {} }; }
     if (name === 'setActive') { if (!this.one('SELECT 1 x FROM companies WHERE code=?', a.code)) throw new Bad('الشركة مش موجودة'); this.db.run('UPDATE companies SET active=? WHERE code=?', a.active ? 1 : 0, a.code); return { out: {} }; }
     if (name === 'deleteCompany') { if (!this.one('SELECT 1 x FROM companies WHERE code=?', a.code)) throw new Bad('الشركة مش موجودة'); this.db.run('DELETE FROM companies WHERE code=?', a.code); return { out: {} }; }
@@ -129,7 +134,8 @@ export default {
       const name = path.slice(4), token = /(?:^|; )h=([a-f0-9]{64})/.exec(cookies)?.[1] ?? '', hub = env.HUB.get(env.HUB.idFromName('hub'));
       const r = await hub.ask(name, a, token, ip);
       if (!r.error) {
-        if (name === 'createCompany' && r.out?.code) await env.BOOK.get(env.BOOK.idFromName(r.out.code)).provision(r.out.name ?? '');
+        if (name === 'createCompany' && r.out?.code) await env.BOOK.get(env.BOOK.idFromName(r.out.code)).provision(r.out.name ?? '', r.out.features);
+        if (name === 'setFeatures' && okCode(a.code) && r.out?.features != null) await env.BOOK.get(env.BOOK.idFromName(a.code)).setFeatures(r.out.features);
         if (name === 'setActive' && okCode(a.code)) await env.BOOK.get(env.BOOK.idFromName(a.code)).setActive(!!a.active);
         if (name === 'renameCompany' && okCode(a.code)) await env.BOOK.get(env.BOOK.idFromName(a.code)).provision(String(a.name ?? ''));
         if (name === 'deleteCompany' && okCode(a.code)) await env.BOOK.get(env.BOOK.idFromName(a.code)).destroy();
