@@ -35,21 +35,28 @@ async function dashboard() {
 }
 const FEAT = [['sale', 'الفواتير والمبيعات'], ['pos', 'نقطة البيع'], ['buy', 'المشتريات والموردين'], ['stock', 'المخزن'], ['hr', 'الموظفين والمرتبات'], ['job', 'المشاريع'], ['cost', 'المصاريف'], ['book', 'القيود والمحاسبة'], ['view', 'التقارير والقوائم']];
 const ALLFEAT = FEAT.map(([k]) => k);
-const featBox = (on) => `<fieldset class="perms"><legend>المزايا المفتوحة للشركة</legend>${FEAT.map(([k, l]) => `<label class="tick"><input type="checkbox" name="f_${k}" ${on.includes(k) ? 'checked' : ''}>${l}</label>`).join('')}<p class="soft">اللي تشيل علامته الشركة متشوفوش. «نقطة البيع» بتحتاج «الفواتير والمبيعات».</p></fieldset>`;
+const MONTHS = [[0, 'من غير حد (اشتراك مفتوح)'], [1, 'شهر'], [3, '3 شهور'], [6, '6 شهور'], [12, 'سنة']];
+const planBox = (on, seats) => `<fieldset class="perms"><legend>المزايا المفتوحة للشركة</legend>${FEAT.map(([k, l]) => `<label class="tick"><input type="checkbox" name="f_${k}" ${on.includes(k) ? 'checked' : ''}>${l}</label>`).join('')}<p class="soft">اللي تشيل علامته الشركة متشوفوش. «نقطة البيع» بتحتاج «الفواتير والمبيعات».</p></fieldset><label>عدد المستخدمين المسموح (0 = من غير حد)<input name="seats" type="number" min="0" max="1000" inputmode="numeric" value="${Number(seats) || 0}"></label>`;
+const subSelect = (def = 1) => `<label>مدة الاشتراك<select name="months">${MONTHS.map(([v, l]) => `<option value="${v}" ${v === def ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
 const readFeats = (v) => ALLFEAT.filter((k) => v['f_' + k]);
-const card = (c) => `<div class="card col ${c.active ? '' : 'off'}" data-code="${c.code}" data-features="${esc(c.features ?? '')}">
-  <div class="row"><b class="grow">${esc(c.name)}</b>${c.active ? (c.setup ? '<span class="tag ok">شغّالة</span>' : '<span class="tag">بانتظار التسجيل</span>') : '<span class="tag bad">موقوفة</span>'}</div>
-  <p class="soft">الكود <bdi>${esc(c.code)}</bdi>${c.setup ? ` · ${c.users} مستخدم${c.seen ? ` · آخر دخول ${day(c.seen)}` : ''}` : ''} · ${c.features ? c.features.split(',').length + ' ميزة' : 'كل المزايا'} · اتعملت ${day(c.created)}</p>
-  <div class="row wrap"><button class="btn line" data-a="copy">نسخ الرابط</button><button class="btn line" data-a="editFeats">المزايا</button><button class="btn line" data-a="rename">تغيير الاسم</button><button class="btn line" data-a="toggle">${c.active ? 'قفل' : 'فتح'}</button><button class="btn line bad" data-a="del">حذف</button></div></div>`;
+const expired = (c) => c.until && Date.now() > c.until;
+const card = (c) => `<div class="card col ${c.active && !expired(c) ? '' : 'off'}" data-code="${c.code}" data-features="${esc(c.features ?? '')}" data-seats="${c.seats || 0}" data-until="${c.until || 0}">
+  <div class="row"><b class="grow">${esc(c.name)}</b>${!c.active ? '<span class="tag bad">موقوفة</span>' : expired(c) ? '<span class="tag bad">انتهى الاشتراك</span>' : c.setup ? '<span class="tag ok">شغّالة</span>' : '<span class="tag">بانتظار التسجيل</span>'}</div>
+  <p class="soft">الكود <bdi>${esc(c.code)}</bdi>${c.setup ? ` · ${c.users}${c.seats ? '/' + c.seats : ''} مستخدم${c.seen ? ` · آخر دخول ${day(c.seen)}` : ''}` : ''} · ${c.features ? c.features.split(',').length + ' ميزة' : 'كل المزايا'} · ${c.until ? 'الاشتراك لحد ' + day(c.until) : 'اشتراك مفتوح'}</p>
+  <div class="row wrap"><button class="btn line" data-a="copy">نسخ الرابط</button><button class="btn line" data-a="renew">تجديد الاشتراك</button><button class="btn line" data-a="editFeats">المزايا والمستخدمين</button><button class="btn line" data-a="rename">تغيير الاسم</button><button class="btn line" data-a="toggle">${c.active ? 'قفل' : 'فتح'}</button><button class="btn line bad" data-a="del">حذف</button></div></div>`;
 
 const A = {
   async newCompany() {
-    const a = await ask('شركة جديدة', `${inp('اسم الشركة', 'name', '', 'required maxlength="80" placeholder="شركة فلان للمقاولات"')}${featBox(ALLFEAT)}<p class="soft">هيطلع رابط خاص بالشركة، تبعته لصاحبها، وهو يعمل حسابه ويدخل بياناته.</p>`, 'اعمل الشركة');
-    if (!a) return; const feats = readFeats(a); if (!feats.length) return toast('اختار ميزة واحدة على الأقل', true); const r = await call('createCompany', { name: a.name, features: feats }); await share(r.code, a.name, true); dashboard();
+    const a = await ask('شركة جديدة', `${inp('اسم الشركة', 'name', '', 'required maxlength="80" placeholder="شركة فلان للمقاولات"')}${planBox(ALLFEAT, 0)}${subSelect(1)}<p class="soft">هيطلع رابط خاص بالشركة، تبعته لصاحبها، وهو يعمل حسابه ويدخل بياناته.</p>`, 'اعمل الشركة');
+    if (!a) return; const feats = readFeats(a); if (!feats.length) return toast('اختار ميزة واحدة على الأقل', true); const r = await call('createCompany', { name: a.name, features: feats, seats: Number(a.seats) || 0, months: Number(a.months) || 0 }); await share(r.code, a.name, true); dashboard();
   },
   async editFeats(c) {
-    const cur = String(c.feats ?? '').split(',').filter(Boolean); const a = await ask('مزايا الشركة', featBox(cur.length ? cur : ALLFEAT), 'احفظ'); if (!a) return;
-    const feats = readFeats(a); if (!feats.length) return toast('اختار ميزة واحدة على الأقل', true); await call('setFeatures', { code: c.code, features: feats }); toast('المزايا اتحدّثت'); dashboard();
+    const cur = String(c.feats ?? '').split(',').filter(Boolean); const a = await ask('المزايا والمستخدمين', planBox(cur.length ? cur : ALLFEAT, c.seats), 'احفظ'); if (!a) return;
+    const feats = readFeats(a); if (!feats.length) return toast('اختار ميزة واحدة على الأقل', true); await call('setPlan', { code: c.code, features: feats, seats: Number(a.seats) || 0 }); toast('اتحدّثت'); dashboard();
+  },
+  async renew(c) {
+    const now = Number(c.until) || 0, a = await ask('تجديد الاشتراك', `<p class="soft">${now && now > Date.now() ? 'الاشتراك الحالي لحد ' + day(now) + '. التجديد بيضيف فوقه.' : 'الشركة ' + (now ? 'اشتراكها انتهى' : 'من غير اشتراك محدد دلوقتي') + '.'}</p>${subSelect(1)}`, 'جدّد'); if (!a) return;
+    const r = await call('renew', { code: c.code, months: Number(a.months) || 0 }); toast(r.until ? 'اتجدّد لحد ' + day(r.until) : 'بقى اشتراك مفتوح'); dashboard();
   },
   async copy(c) { await share(c.code, name(c)); },
   async rename(c) { const a = await ask('تغيير اسم الشركة', inp('الاسم', 'name', name(c), 'required maxlength="80"'), 'احفظ'); if (!a) return; await call('renameCompany', { code: c.code, name: a.name }); toast('الاسم اتغير'); dashboard(); },
@@ -80,7 +87,7 @@ document.addEventListener('submit', async (e) => {
 document.addEventListener('click', (e) => {
   const g = e.target.closest('[data-a=gate]'); if (g) return gate(g.dataset.id);
   const b = e.target.closest('[data-a]'); if (!b || !A[b.dataset.a]) return; const cardEl = b.closest('[data-code]');
-  A[b.dataset.a]({ ...(cardEl ? { code: cardEl.dataset.code, feats: cardEl.dataset.features, classList: cardEl.classList, querySelector: (s) => cardEl.querySelector(s) } : {}) }).catch((err) => toast(err.message, true));
+  A[b.dataset.a]({ ...(cardEl ? { code: cardEl.dataset.code, feats: cardEl.dataset.features, seats: Number(cardEl.dataset.seats) || 0, until: Number(cardEl.dataset.until) || 0, classList: cardEl.classList, querySelector: (s) => cardEl.querySelector(s) } : {}) }).catch((err) => toast(err.message, true));
 });
 
 try { const s = await call('state'); if (s.empty) gate('setup'); else if (s.in) { me = await call('self'); dashboard(); } else gate(); }
