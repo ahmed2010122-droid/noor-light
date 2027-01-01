@@ -68,6 +68,7 @@ public class MainActivity extends Activity {
       }
       @Override public void onPageFinished(WebView v, String url) {
         if (dropSetup) { dropSetup = false; v.clearHistory(); } // the paste screen must not be a back target
+        v.evaluateJavascript("window.print=function(){if(window.Mr&&Mr.print)Mr.print();};", null); // WebView has no print of its own
       }
     });
     web.setWebChromeClient(new WebChromeClient() {
@@ -104,6 +105,13 @@ public class MainActivity extends Activity {
   private void open(Intent i) { try { startActivity(i); } catch (ActivityNotFoundException e) { /* nothing to open it */ } }
 
   private void grantCamera() { PermissionRequest r = camAsk; camAsk = null; if (r != null) r.grant(new String[] { PermissionRequest.RESOURCE_VIDEO_CAPTURE }); }
+  private void doPrint() {
+    try {
+      android.print.PrintManager pm = (android.print.PrintManager) getSystemService(PRINT_SERVICE);
+      if (pm == null) return;
+      pm.print("Mr Account", web.createPrintDocumentAdapter("Mr Account"), new android.print.PrintAttributes.Builder().build());
+    } catch (Exception e) { /* no print service on this device */ }
+  }
   @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
     if (code != 7) return;
     if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) grantCamera();
@@ -131,6 +139,7 @@ public class MainActivity extends Activity {
       if (url == null) { web.evaluateJavascript("bad('الرابط مش مظبوط. الصق الرابط كامل زي ما وصلك.')", null); return; }
       openCompany(url);
     }); }
+    @JavascriptInterface public void print() { runOnUiThread(() -> doPrint()); }
     @JavascriptInterface public void retry() { runOnUiThread(() -> { String saved = prefs.getString("url", null); if (saved != null) loadCompany(saved); else showSetup(); }); }
     @JavascriptInterface public void reset() { runOnUiThread(() -> { prefs.edit().remove("url").apply(); showSetup(); }); }
   }
