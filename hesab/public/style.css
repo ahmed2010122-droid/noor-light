@@ -85,3 +85,15 @@ dialog.scan::backdrop{background:rgb(0 0 0/.7)}
 .scan video{width:min(80vw,360px);height:min(80vw,360px);object-fit:cover;background:#000;border-radius:6px;display:block}
 .scan p{margin:10px 0;text-align:center}.scan button{width:100%}
 @media screen and (min-width:1000px){.poscart{position:static;margin:14px 0 0;max-height:none;box-shadow:none;border:1px solid var(--line);border-radius:4px;padding:14px}.posbar{top:0}}
+
+/* إيصال حراري 58 مم لنقطة البيع */
+.slip58print{position:fixed;left:-10000px;top:0}
+.slip58{width:54mm;color:#000;background:#fff;font:12px/1.5 Plex,system-ui,sans-serif;text-align:center;font-variant-numeric:tabular-nums}
+.slip58 .sc{font-size:17px;font-weight:700;margin-bottom:2px}
+.slip58 .sm{font-size:11px;line-height:1.4}
+.slip58 hr{border:0;border-top:1px dashed #000;margin:5px 0}
+.slip58 .sl{text-align:start;font-weight:600;margin-top:3px}
+.slip58 .sr{display:flex;justify-content:space-between;gap:8px;font-size:12px}
+.slip58 .tot{font-weight:700;font-size:15px;border-top:1px solid #000;margin-top:4px;padding-top:4px}
+.slip58 .sq{display:flex;justify-content:center;margin:6px 0}
+.slip58 .sq svg{width:32mm;height:32mm}

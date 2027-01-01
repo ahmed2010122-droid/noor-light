@@ -218,12 +218,30 @@ function posGrid(qv) {
     : `<p class="none">مفيش صنف كده. <button type="button" data-go="item-edit"><u>ضيف صنف جديد</u></button></p>`;
 }
 function posCart() {
-  if (live.done) return `<div class="posdone"><p class="big green">تمت العملية ✅</p><p>الإجمالي ${R(live.done.total)}</p><div class="row wrap"><button class="btn" data-go="doc/${live.done.id}">الإيصال / طباعة</button><button class="btn go" data-a="posReset">بيع جديد</button></div></div>`;
+  if (live.done) return `<div class="posdone"><p class="big green">تمت العملية ✅</p><p>الإجمالي ${R(live.done.total)}</p><div class="row wrap"><button class="btn" data-a="posSlip">اطبع إيصال</button><button class="btn go" data-a="posReset">بيع جديد</button></div><button class="btn line" data-go="doc/${live.done.id}">عرض الفاتورة الكاملة</button></div>`;
   const net = posNet(), r = B.conf.rate || 0, vat = Math.round(net * r / 100), c = live.cart, who = name(byKind('client'), live.party);
   return `<div class="posctrl noprint"><button type="button" class="chip ${live.walkin ? 'on' : ''}" data-a="posWalk">عميل نقدي</button><button type="button" class="chip ${live.walkin ? '' : 'on'}" data-a="posPick">${live.walkin || !who ? 'اختار عميل' : esc(who)}</button><label class="paysel">دخل<select id="pospay" aria-label="الفلوس تدخل فين">${posMoney().map((a) => `<option value="${a.key}" ${a.key === live.pay ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label></div>
     ${c.length ? c.map((l, i) => `<div class="posline"><span class="grow">${esc(l.name)}<br><small class="soft">${R(l.price)}</small></span><span class="step"><button type="button" data-a="posMinus" data-id="${i}" aria-label="أقل">−</button><b>${l.qty}</b><button type="button" data-a="posPlus" data-id="${i}" aria-label="أكتر">+</button></span><span class="lt">${R(l.qty * l.price)}</span><button type="button" class="x" data-a="posDrop" data-id="${i}" aria-label="شيل">×</button></div>`).join('')
       + `<dl class="sum">${r ? `<div><dt>المجموع</dt><dd>${R(net)}</dd></div><div><dt>الضريبة ${r}%</dt><dd>${R(vat)}</dd></div>` : ''}<div class="all"><dt>الإجمالي</dt><dd>${R(net + vat)}</dd></div></dl><button type="button" class="btn go big" data-a="posSell">تم البيع — ${R(net + vat)}</button>`
       : '<p class="none">دوس على صنف عشان تضيفه للفاتورة.</p>'}`;
+}
+// ---- 58mm thermal receipt for point of sale ----
+function slip(d) {
+  const b = d.body, s = b.seller, own = b.tax === 'here', clock = new Date(d.at + 10800000).toISOString(), hm = clock.slice(11, 16), stamp = new Date(`${d.date}T${clock.slice(11, 19)}+03:00`).toISOString().slice(0, 19) + 'Z';
+  return `<div class="sc">${esc(s.name)}</div>${s.vatno ? `<div class="sm">الرقم الضريبي <bdi>${esc(s.vatno)}</bdi></div>` : ''}${s.phone ? `<div class="sm"><bdi>${esc(s.phone)}</bdi></div>` : ''}${s.address ? `<div class="sm">${esc(s.address)}</div>` : ''}
+    <div class="sm">${own ? (b.buyer && b.buyer.vatno ? 'فاتورة ضريبية' : 'فاتورة ضريبية مبسطة') : 'إيصال بيع'} <bdi>${String(d.no).padStart(5, '0')}</bdi></div><div class="sm"><bdi>${d.date} ${hm}</bdi></div><hr>
+    ${(b.lines || []).map((l) => `<div class="sl">${esc(l.name)}</div><div class="sr"><span><bdi>${q3(l.qty)}×${two(l.price)}</bdi></span><span><bdi>${two(l.net)}</bdi></span></div>`).join('')}<hr>
+    ${b.rate ? `<div class="sr"><span>قبل الضريبة</span><span><bdi>${two(d.net)}</bdi></span></div><div class="sr"><span>ضريبة ${b.rate}%</span><span><bdi>${two(d.vat)}</bdi></span></div>` : ''}
+    <div class="sr tot"><span>الإجمالي</span><span><bdi>${two(d.total)} ريال</bdi></span></div>
+    ${own ? `<div class="sq">${qr(tlv([s.name, s.vatno, stamp, (d.total / 100).toFixed(2), (d.vat / 100).toFixed(2)]))}</div>` : ''}
+    <div class="sm">شكرًا لتعاملكم معنا</div>`;
+}
+function printSlip(html) {
+  document.querySelectorAll('.slip58print,#slipstyle').forEach((x) => x.remove());
+  const box = document.createElement('div'); box.className = 'slip58print'; box.innerHTML = `<div class="slip58">${html}</div>`; document.body.appendChild(box);
+  const st = document.createElement('style'); st.id = 'slipstyle'; st.textContent = '@media print{body>*{display:none!important}body>.slip58print{display:block!important;position:static!important;left:auto!important}@page{size:58mm auto;margin:2mm}}'; document.head.appendChild(st);
+  const done = () => { box.remove(); st.remove(); removeEventListener('afterprint', done); }; addEventListener('afterprint', done); setTimeout(done, 12000);
+  window.print();
 }
 const posPaint = () => { const g = $('#posgrid'); if (g) g.innerHTML = posGrid($('#posq')?.value || ''); const c = $('#poscart'); if (c) c.innerHTML = posCart(); };
 const posRefresh = () => { const c = $('#poscart'); if (c) c.innerHTML = posCart(); };
@@ -247,6 +265,7 @@ Object.assign(act, {
   async posPick() { const C = byKind('client').filter((p) => p.name !== 'عميل نقدي'); if (!C.length) return toast('ضيف عميل الأول من صفحة العملاء', true); const a = await ask('اختار العميل', sel('العميل', 'party', C, live.party, null), 'تمام'); if (a) { live.party = a.party; live.walkin = false; posRefresh(); } },
   posScan() { return scanCode(posByCode); },
   posReset() { live.done = null; live.cart = []; posPaint(); },
+  async posSlip() { if (!live.done) return; const d = await call('doc', { id: live.done.id }); printSlip(slip(d)); },
   async posSell() {
     if (!live.cart.length) return; const pay = $('#pospay')?.value || live.pay; live.pay = pay;
     const net = posNet(), total = net + Math.round(net * (B.conf.rate || 0) / 100);
