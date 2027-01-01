@@ -359,7 +359,7 @@ files.set('/app', path.join(PUBLIC, 'install.html')); // the short address peopl
 // The privacy and terms pages carry the owner's name and contact from the settings.
 const html = (v) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const legal = new Map(['/privacy.html', '/terms.html', '/safety.html', '/delete.html'].map((u) => [u, fs.readFileSync(files.get(u), 'utf8')
-  .replaceAll('{{OWNER}}', () => html(process.env.OWNER_NAME || 'إدارة نور لايت')).replaceAll('{{CONTACT}}', () => html(process.env.CONTACT_EMAIL || 'من جوه التطبيق، القائمة، وبعدها «راسل الإدارة»'))]));
+  .replaceAll('{{OWNER}}', () => html(process.env.OWNER_NAME || 'إدارة نور لايت')).replaceAll('{{CONTACT}}', () => html(process.env.CONTACT_EMAIL || 'ahmed.2010122@gmail.com'))]));
 
 const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
