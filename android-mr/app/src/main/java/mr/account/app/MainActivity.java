@@ -1,10 +1,12 @@
 package mr.account.app;
 
 import android.app.Activity;
+import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,6 +22,7 @@ public class MainActivity extends Activity {
   private SharedPreferences prefs;
   private boolean onSetup;   // the paste-your-link screen is showing
   private boolean dropSetup; // drop the setup page from history once the company opens
+  private PermissionRequest camAsk; // a page waiting for camera (barcode scanning)
 
   private static final String SETUP =
     "<html dir=rtl><meta name=viewport content='width=device-width,initial-scale=1'>"
@@ -49,6 +52,7 @@ public class MainActivity extends Activity {
     s.setJavaScriptEnabled(true);
     s.setDomStorageEnabled(true);
     s.setAllowFileAccess(false);
+    s.setMediaPlaybackRequiresUserGesture(false);
     web.setWebViewClient(new WebViewClient() {
       @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
         Uri u = r.getUrl();
@@ -66,7 +70,20 @@ public class MainActivity extends Activity {
         if (dropSetup) { dropSetup = false; v.clearHistory(); } // the paste screen must not be a back target
       }
     });
-    web.setWebChromeClient(new WebChromeClient());
+    web.setWebChromeClient(new WebChromeClient() {
+      @Override public void onPermissionRequest(final PermissionRequest r) {
+        runOnUiThread(() -> {
+          boolean wantsCamera = false;
+          for (String res : r.getResources()) if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) wantsCamera = true;
+          if (!wantsCamera || !HOST.equals(r.getOrigin().getHost())) { r.deny(); return; } // only our site, camera only
+          if (camAsk != null) camAsk.deny();
+          camAsk = r;
+          if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) grantCamera();
+          else requestPermissions(new String[] { Manifest.permission.CAMERA }, 7);
+        });
+      }
+      @Override public void onPermissionRequestCanceled(PermissionRequest r) { if (camAsk == r) camAsk = null; }
+    });
     web.addJavascriptInterface(new Bridge(), "Mr");
 
     android.widget.FrameLayout box = new android.widget.FrameLayout(this);
@@ -85,6 +102,13 @@ public class MainActivity extends Activity {
   }
 
   private void open(Intent i) { try { startActivity(i); } catch (ActivityNotFoundException e) { /* nothing to open it */ } }
+
+  private void grantCamera() { PermissionRequest r = camAsk; camAsk = null; if (r != null) r.grant(new String[] { PermissionRequest.RESOURCE_VIDEO_CAPTURE }); }
+  @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+    if (code != 7) return;
+    if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) grantCamera();
+    else if (camAsk != null) { camAsk.deny(); camAsk = null; }
+  }
 
   /** A company link the app was opened with, or null. */
   private String linkFrom(Intent i) {
