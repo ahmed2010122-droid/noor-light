@@ -9,6 +9,12 @@ run_worker_first = true
 [[durable_objects.bindings]]
 name = "BOOK"
 class_name = "Book"
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Book"]
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Hub"]
