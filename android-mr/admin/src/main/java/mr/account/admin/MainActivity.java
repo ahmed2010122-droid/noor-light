@@ -13,6 +13,29 @@ public class MainActivity extends Activity {
   private static final String HOST = "hesab.ahmed-2010122.workers.dev";
   private static final String URL = "https://" + HOST + "/owner.html";
   private WebView web;
+  private String pendingSave; // backup text waiting for the user to pick where to save
+
+  /** Lets the panel hand a backup file to Android's "save to…" picker (Drive, Files, etc.). */
+  private class Saver {
+    @JavascriptInterface public void save(final String name, final String text) {
+      runOnUiThread(() -> {
+        pendingSave = text;
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, name == null ? "backup.json" : name);
+        try { startActivityForResult(i, 9); } catch (ActivityNotFoundException e) { pendingSave = null; web.post(() -> web.evaluateJavascript("window.toast&&toast('مفيش مكان لحفظ الملف',1)", null)); }
+      });
+    }
+  }
+
+  @Override protected void onActivityResult(int req, int res, Intent data) {
+    super.onActivityResult(req, res, data);
+    if (req != 9) return;
+    final String text = pendingSave; pendingSave = null;
+    if (res != RESULT_OK || data == null || data.getData() == null || text == null) return;
+    try (java.io.OutputStream o = getContentResolver().openOutputStream(data.getData())) {
+      if (o != null) { o.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)); o.flush(); }
+      web.post(() -> web.evaluateJavascript("window.toast&&toast('النسخة اتحفظت')", null));
+    } catch (Exception e) { web.post(() -> web.evaluateJavascript("window.toast&&toast('مقدرناش نحفظ الملف',1)", null)); }
+  }
 
   private static final String OFFLINE =
     "<html dir=rtl><meta name=viewport content='width=device-width,initial-scale=1'>"
@@ -41,6 +64,7 @@ public class MainActivity extends Activity {
       }
     });
     web.setWebChromeClient(new WebChromeClient());
+    web.addJavascriptInterface(new Saver(), "Admin");
 
     android.widget.FrameLayout box = new android.widget.FrameLayout(this);
     box.setBackgroundColor(0xFF16232E);

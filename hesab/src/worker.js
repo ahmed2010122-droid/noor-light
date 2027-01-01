@@ -43,6 +43,7 @@ export class Book extends DurableObject {
   setUntil(until) { this.setSetting('until', String(Math.max(0, Math.floor(Number(until)) || 0))); return { ok: true }; }
   info() { return { name: this.setting('name') ?? '', active: this.setting('active') !== '0', features: this.setting('features') ?? '', seats: Number(this.setting('seats') ?? 0), until: Number(this.setting('until') ?? 0), setup: !this.empty(), users: this.one('SELECT COUNT(*) n FROM users')?.n ?? 0, seen: Number(this.setting('seen') ?? 0) }; }
   async destroy() { await this.ctx.storage.deleteAll(); this.ctx.storage.sql.exec(SCHEMA); return { ok: true }; }
+  dump() { return this.book.dump(); } // worker-only: for the reseller's full backup
 
   async ask(name, a, token, ip) {
     try { return await this.go(name, a, token, ip); } catch (e) { if (e instanceof Bad || typeof e.code === 'number') return { code: e.code, error: e.message }; console.error(name, e.message); return { code: 500, error: 'حصلت مشكلة. جرّب تاني' }; }
@@ -118,6 +119,7 @@ export class Hub extends DurableObject {
     if (name === 'renameCompany') { const n = String(a.name ?? '').trim().slice(0, 80); if (!n) throw new Bad('اكتب الاسم'); if (!this.one('SELECT 1 x FROM companies WHERE code=?', a.code)) throw new Bad('الشركة مش موجودة'); this.db.run('UPDATE companies SET name=? WHERE code=?', n, a.code); return { out: {} }; }
     if (name === 'setActive') { if (!this.one('SELECT 1 x FROM companies WHERE code=?', a.code)) throw new Bad('الشركة مش موجودة'); this.db.run('UPDATE companies SET active=? WHERE code=?', a.active ? 1 : 0, a.code); return { out: {} }; }
     if (name === 'deleteCompany') { if (!this.one('SELECT 1 x FROM companies WHERE code=?', a.code)) throw new Bad('الشركة مش موجودة'); this.db.run('DELETE FROM companies WHERE code=?', a.code); return { out: {} }; }
+    if (name === 'backupAll') return { out: this.db.all('SELECT code,name FROM companies ORDER BY created DESC') };
     throw new Bad('طلب غير صحيح', 400);
   }
 }
@@ -147,6 +149,7 @@ export default {
         if (name === 'renameCompany' && okCode(a.code)) await env.BOOK.get(env.BOOK.idFromName(a.code)).provision(String(a.name ?? ''));
         if (name === 'deleteCompany' && okCode(a.code)) await env.BOOK.get(env.BOOK.idFromName(a.code)).destroy();
         if (name === 'companies' && Array.isArray(r.out)) for (const c of r.out) { try { const i = await env.BOOK.get(env.BOOK.idFromName(c.code)).info(); c.setup = i.setup; c.users = i.users; c.seen = i.seen; } catch { c.setup = false; } }
+        if (name === 'backupAll' && Array.isArray(r.out)) { const companies = []; for (const c of r.out) { try { companies.push({ code: c.code, name: c.name, data: await env.BOOK.get(env.BOOK.idFromName(c.code)).dump() }); } catch { /* skip an unreachable book */ } } r.out = { app: 'mr-account-backup', v: 1, at: Date.now(), companies }; }
       }
       return send(r, 'h');
     }

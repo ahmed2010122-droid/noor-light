@@ -9,6 +9,7 @@ async function call(name, a = {}) {
   const j = await r.json().catch(() => ({ error: 'حصلت مشكلة. جرّب تاني' })); if (!r.ok) throw new Error(j.error || 'حصلت مشكلة'); return j;
 }
 let tt; const toast = (s, bad) => { const t = $('#toast'); t.textContent = s; t.className = bad ? 'on bad' : 'on'; clearTimeout(tt); tt = setTimeout(() => t.className = '', bad ? 5000 : 2800); };
+window.toast = toast; // so the Android wrapper can show a message after saving a backup
 const link = (code) => location.origin + '/?c=' + code;
 const inp = (label, n, v = '', more = '') => `<label>${label}<input name="${n}" value="${esc(v)}" autocomplete="off" ${more}></label>`;
 const pw = (label, n = 'password', a = 'new-password') => `<label>${label}<input name="${n}" type="password" dir="ltr" required minlength="8" autocomplete="${a}"></label>`;
@@ -30,7 +31,7 @@ function gate(kind = 'login') {
 async function dashboard() {
   const list = await call('companies');
   app.innerHTML = `<header><h1>الشركات</h1><span class="who">${esc(me.username)}<button data-a="logout">تسجيل خروج</button></span></header>
-    <main><div class="list"><div class="row wrap"><button class="btn go" data-a="newCompany">+ شركة جديدة</button><button class="btn line" data-a="account">حسابي</button></div>
+    <main><div class="list"><div class="row wrap"><button class="btn go" data-a="newCompany">+ شركة جديدة</button><button class="btn line" data-a="backupAll">نسخة احتياطية</button><button class="btn line" data-a="account">حسابي</button></div>
     ${list.length ? list.map((c) => card(c)).join('') : '<p class="none">لسه مفيش شركات. دوس «شركة جديدة» عشان تبدأ.</p>'}</div></main>`;
 }
 const FEAT = [['sale', 'الفواتير والمبيعات'], ['pos', 'نقطة البيع'], ['buy', 'المشتريات والموردين'], ['stock', 'المخزن'], ['hr', 'الموظفين والمرتبات'], ['job', 'المشاريع'], ['cost', 'المصاريف'], ['book', 'القيود والمحاسبة'], ['view', 'التقارير والقوائم']];
@@ -53,6 +54,11 @@ const A = {
   async editFeats(c) {
     const cur = String(c.feats ?? '').split(',').filter(Boolean); const a = await ask('المزايا والمستخدمين', planBox(cur.length ? cur : ALLFEAT, c.seats), 'احفظ'); if (!a) return;
     const feats = readFeats(a); if (!feats.length) return toast('اختار ميزة واحدة على الأقل', true); await call('setPlan', { code: c.code, features: feats, seats: Number(a.seats) || 0 }); toast('اتحدّثت'); dashboard();
+  },
+  async backupAll() {
+    toast('بنجهّز النسخة، استنى شوية...'); const r = await call('backupAll'); const text = JSON.stringify(r), fname = 'mr-account-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+    if (window.Admin && Admin.save) { Admin.save(fname, text); return; } // the app saves or shares it
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = fname; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); toast('النسخة نزلت، احفظها في مكان آمن');
   },
   async renew(c) {
     const now = Number(c.until) || 0, a = await ask('تجديد الاشتراك', `<p class="soft">${now && now > Date.now() ? 'الاشتراك الحالي لحد ' + day(now) + '. التجديد بيضيف فوقه.' : 'الشركة ' + (now ? 'اشتراكها انتهى' : 'من غير اشتراك محدد دلوقتي') + '.'}</p>${subSelect(1)}`, 'جدّد'); if (!a) return;
