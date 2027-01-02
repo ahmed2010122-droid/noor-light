@@ -97,3 +97,8 @@ dialog.scan::backdrop{background:rgb(0 0 0/.7)}
 .slip58 .tot{font-weight:700;font-size:15px;border-top:1px solid #000;margin-top:4px;padding-top:4px}
 .slip58 .sq{display:flex;justify-content:center;margin:6px 0}
 .slip58 .sq svg{width:32mm;height:32mm}
+
+/* لوحة المدير */
+.chartbox{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.bars{height:152px;min-width:100%;display:block}
+.bars text{font-family:inherit}
