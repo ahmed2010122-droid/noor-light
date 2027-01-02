@@ -116,3 +116,25 @@ dialog.scan::backdrop{background:rgb(0 0 0/.7)}
 .prog i{position:absolute;inset-block:0;inset-inline-start:0;background:var(--blue);border-radius:999px;transition:width .3s}
 .prog.done i{background:var(--green)}
 .prog b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:var(--steel)}
+/* employee self check-in */
+body:has(#app.punchmode),#app.punchmode{background:var(--steel)}
+.punchmode{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:18px}
+.punch{width:100%;max-width:420px}
+.pcard{background:var(--white);border-radius:16px;padding:26px 20px;text-align:center}
+.pcard h1{margin:0;color:var(--steel);font-size:22px}
+.pcard .who{font-size:18px;font-weight:700;color:var(--blue);margin:4px 0 18px}
+.bigbtn{width:100%;border:0;border-radius:14px;padding:22px;font-size:20px;font-weight:800;color:#fff;margin:6px 0}
+.bigbtn.in{background:var(--green)}.bigbtn.out{background:var(--red)}
+.bigbtn[disabled]{opacity:.7}
+.okbox{background:#e8f5ee;color:var(--green);border-radius:12px;padding:12px;font-weight:700;margin-bottom:14px}
+.pcard .hint{color:var(--grey);font-size:13px;margin:8px 0 0}
+.todaylog{margin-top:22px;text-align:start}
+.todaylog h2{font-size:15px;color:var(--grey);margin:0 0 8px}
+.prow2{display:flex;justify-content:space-between;padding:9px 2px;border-bottom:1px solid var(--line)}
+.prow2:last-child{border:0}
+.punchrow{gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.punchrow:last-child{border:0}
+.punchrow a,.punchrow button{white-space:nowrap}
+.qrwrap{display:flex;justify-content:center;margin:12px 0}.qrwrap .qr{width:180px;height:180px}
+dialog.picdlg{border:0;border-radius:14px;padding:12px;max-width:92vw}
+dialog.picdlg img{max-width:100%;max-height:70vh;border-radius:8px;display:block}
+dialog.picdlg button{margin-top:10px;width:100%}

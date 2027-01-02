@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS moves(id INTEGER PRIMARY KEY, doc INTEGER NOT NULL, i
 CREATE INDEX IF NOT EXISTS moves_item ON moves(item);
 CREATE TABLE IF NOT EXISTS people(id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', job TEXT NOT NULL DEFAULT '', salary INTEGER NOT NULL DEFAULT 0, extra INTEGER NOT NULL DEFAULT 0, gosi INTEGER NOT NULL DEFAULT 0, gosico INTEGER NOT NULL DEFAULT 0, start TEXT NOT NULL DEFAULT '', idno TEXT NOT NULL DEFAULT '', idend TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS days(emp INTEGER NOT NULL, date TEXT NOT NULL, state TEXT NOT NULL, project INTEGER, PRIMARY KEY(emp, date));
+CREATE TABLE IF NOT EXISTS punches(id INTEGER PRIMARY KEY, emp INTEGER NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, date TEXT NOT NULL, lat REAL, lng REAL, acc INTEGER, photo TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS assets(id INTEGER PRIMARY KEY, name TEXT NOT NULL, date TEXT NOT NULL, cost INTEGER NOT NULL, scrap INTEGER NOT NULL DEFAULT 0, months INTEGER NOT NULL, dep INTEGER NOT NULL DEFAULT 0, first INTEGER NOT NULL DEFAULT 0, doc INTEGER NOT NULL DEFAULT 0, sold TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY, doc INTEGER NOT NULL, data TEXT NOT NULL, user INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS files_doc ON files(doc);
@@ -27,7 +28,7 @@ CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, us
 `;
 export class Bad extends Error { constructor(m, code = 400) { super(m); this.code = code; } }
 const bad = (m, c) => { throw new Bad(m, c); };
-const TABLES = ['settings', 'users', 'accounts', 'parties', 'projects', 'items', 'docs', 'journal', 'moves', 'people', 'days', 'assets', 'audit'];
+const TABLES = ['settings', 'users', 'accounts', 'parties', 'projects', 'items', 'docs', 'journal', 'moves', 'people', 'days', 'punches', 'assets', 'audit'];
 const WITH = { ar: 'client', ret_in: 'client', ap: 'supplier', ret_out: 'supplier' }, BY_EMP = ['adv', 'wages'], CLOSED = ['stock', 'fa', 'fa_dep']; // kept in step with the store and the asset list, so no hand entries
 const DUES = ['vat_due', 'gosi', 'accrued', 'loans'], sum = (l, k) => l.reduce((n, x) => n + x[k], 0);
 const monthEnd = (m) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).toISOString().slice(0, 10), monthsBetween = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7));
@@ -37,7 +38,7 @@ export const PERMS = ['sale', 'buy', 'cost', 'stock', 'hr', 'job', 'book', 'view
 const KIND_AR = { quote: 'عرض سعر', invoice: 'فاتورة مبيعات', credit: 'إشعار دائن', receipt: 'تحصيل', bill: 'فاتورة مشتريات', return: 'مرتجع', payment: 'دفعة لمورد', expense: 'مصروف', entry: 'قيد يومية', move: 'تحويل', payroll: 'مرتب', advance: 'سلفة' };
 const KIND_OF = { quote: 'sale', invoice: 'sale', credit: 'sale', receipt: 'sale', bill: 'buy', return: 'buy', payment: 'buy', expense: 'cost', move: 'cost', other: 'cost', dues: 'cost', use: 'stock', count: 'stock', advance: 'hr', payroll: 'hr', eos: 'hr', wage: 'hr', entry: 'book', vat: 'book', close: 'book', depreciate: 'book', asset: 'book', sell: 'book', debt: 'book', owner: 'book' };
 // Every action needs one of these; '*' does its own check, and an action missing here is refused.
-export const NEEDS = { quote: 'sale', invoice: 'sale', credit: 'sale', receipt: 'sale', bill: 'buy', return: 'buy', payment: 'buy', release: '*', expense: 'cost', move: 'cost', other: 'cost', dues: 'cost', debt: 'book', use: 'stock', count: 'stock', item: 'stock', card: 'stock', advance: 'hr', payroll: 'hr', eos: 'hr', wage: 'hr', person: 'hr', attend: 'hr', day: 'hr', month: 'hr', project: 'job', projectInfo: 'job', jobs: 'job', entry: 'book', entryAt: 'book', amend: 'book', account: 'book', vat: 'book', asset: 'book', assets: 'book', depreciate: 'book', sell: 'book', seen: 'book', report: 'view', trend: 'view', ledger: 'view', journal: 'view', aging: 'view', party: '*', statement: '*', cancel: '*', importRows: '*', dropParty: '*', base: '*', home: '*', docs: '*', doc: '*', file: '*', attach: '*' };
+export const NEEDS = { quote: 'sale', invoice: 'sale', credit: 'sale', receipt: 'sale', bill: 'buy', return: 'buy', payment: 'buy', release: '*', expense: 'cost', move: 'cost', other: 'cost', dues: 'cost', debt: 'book', use: 'stock', count: 'stock', item: 'stock', card: 'stock', advance: 'hr', payroll: 'hr', eos: 'hr', wage: 'hr', person: 'hr', attend: 'hr', day: 'hr', month: 'hr', empToken: 'hr', empUntoken: 'hr', punches: 'hr', punchPhoto: 'hr', project: 'job', projectInfo: 'job', jobs: 'job', entry: 'book', entryAt: 'book', amend: 'book', account: 'book', vat: 'book', asset: 'book', assets: 'book', depreciate: 'book', sell: 'book', seen: 'book', report: 'view', trend: 'view', ledger: 'view', journal: 'view', aging: 'view', party: '*', statement: '*', cancel: '*', importRows: '*', dropParty: '*', base: '*', home: '*', docs: '*', doc: '*', file: '*', attach: '*' };
 export const can = (me, ...p) => me.role === 'owner' || (me.role === 'accountant' && (!me.perms || p.some((x) => me.perms.includes(x))));
 export function openBook(db, { now = () => Date.now() } = {}) {
   const all = db.all, run = db.run, get = (q, ...a) => all(q, ...a)[0];
@@ -48,6 +49,7 @@ export function openBook(db, { now = () => Date.now() } = {}) {
   if (!get("SELECT 1 x FROM pragma_table_info('projects') WHERE name='parent'")) run('ALTER TABLE projects ADD COLUMN parent INTEGER'); // a cost centre can sit under another (car → fuel/parts/service)
   if (!get("SELECT 1 x FROM pragma_table_info('docs') WHERE name='center'")) run('ALTER TABLE docs ADD COLUMN center INTEGER'); // cost centre, independent of project
   if (!get("SELECT 1 x FROM pragma_table_info('journal') WHERE name='center'")) run('ALTER TABLE journal ADD COLUMN center INTEGER');
+  if (!get("SELECT 1 x FROM pragma_table_info('people') WHERE name='token'")) run("ALTER TABLE people ADD COLUMN token TEXT NOT NULL DEFAULT ''"); // per-employee self check-in link
   if (!get('SELECT 1 x FROM accounts')) for (const a of CHART) run('INSERT INTO accounts(key,code,name,type,parent,head,money) VALUES(?,?,?,?,?,?,?)', a.key, a.code, a.name, a.type, a.parent, a.head, a.money);
   const today = () => new Date(now() + 10800000).toISOString().slice(0, 10);
   const str = (v, max, what, need) => { const s = String(v ?? '').trim().replace(/[\u202a-\u202e\u2066-\u2069]/g, ''); if (need && !s) bad(`اكتب ${what}`); if (s.length > max) bad(`${what} طويل زيادة`); return s; };
@@ -63,6 +65,10 @@ export function openBook(db, { now = () => Date.now() } = {}) {
   const open = (d) => { const l = conf().lock; if (l && d <= l) bad(`الفترة لحد ${l} مقفولة. اختار تاريخ بعدها`); if (d > today()) bad('التاريخ لسه مجاش'); return d; };
   const balance = (a, where = '', ...v) => get(`SELECT COALESCE(SUM(amt),0) n FROM journal WHERE acc=? ${where}`, a, ...v).n;
   const log = (who, what) => run('INSERT INTO audit(at,user,what) VALUES(?,?,?)', now(), who, String(what).slice(0, 300));
+  const newToken = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const geo = (v, lim) => { const n = Number(v); return Number.isFinite(n) && Math.abs(n) <= lim ? n : null; };
+  const selfie = (v) => { const s = String(v ?? ''); if (!s) return ''; if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s) || s.length > 400000) bad('الصورة مش مناسبة'); return s; };
+  const empByToken = (t) => { const tok = String(t ?? ''); const e = tok && get('SELECT * FROM people WHERE token=? AND active=1', tok); if (!e) bad('رابط الحضور مش صحيح أو الموظف موقوف', 404); return e; };
 
   function post(me, d, lines, moves = []) {
     const key = str(d.key, 60, 'المفتاح', true), no = get('SELECT COALESCE(MAX(no),0)+1 n FROM docs WHERE kind=?', d.kind).n;
@@ -300,6 +306,10 @@ export function openBook(db, { now = () => Date.now() } = {}) {
     card(me, a) { const i = row('items', a.id, 'الصنف'); let q = 0; return { item: i, list: all('SELECT m.id,m.qty,m.worth,d.id doc,d.kind,d.no,d.date,r.name project,p.name party FROM moves m JOIN docs d ON d.id=m.doc LEFT JOIN projects r ON r.id=d.project LEFT JOIN parties p ON p.id=d.party WHERE m.item=? AND d.off<2 ORDER BY m.id', i.id).map((x) => ({ ...x, left: q += x.qty })) }; },
     entryAt(me, a) { const n = Number(a.no) || 0, w = { first: 'ORDER BY no', last: 'ORDER BY no DESC', prev: 'AND no<?1 ORDER BY no DESC', next: 'AND no>?1 ORDER BY no' }[a.go] ?? 'AND no=?1'; const d = get(`SELECT id FROM docs WHERE kind='entry' AND off<2 ${w} LIMIT 1`, ...(w.includes('?1') ? [n] : [])); return d ?? bad(a.go === 'prev' ? 'ده أول قيد' : a.go === 'next' ? 'ده آخر قيد' : 'مفيش قيد بالرقم ده', 404); },
     day(me, a) { const d = date(a.date); return { date: d, list: all('SELECT emp,state,project FROM days WHERE date=?', d) }; },
+    empToken(me, a) { const e = row('people', a.id, 'الموظف'); let t = e.token; if (!t) { t = newToken(); run('UPDATE people SET token=? WHERE id=?', t, e.id); log(me.name, `أنشأ رابط حضور لـ ${e.name}`); } return { id: e.id, name: e.name, token: t }; },
+    empUntoken(me, a) { const e = row('people', a.id, 'الموظف'); run("UPDATE people SET token='' WHERE id=?", e.id); log(me.name, `أوقف رابط حضور ${e.name}`); return { id: e.id }; },
+    punches(me, a) { const d = a.date ? date(a.date) : today(); return { date: d, list: all("SELECT p.id,p.emp,e.name,p.kind,p.at,p.lat,p.lng,p.acc,CASE WHEN p.photo<>'' THEN 1 ELSE 0 END pic FROM punches p JOIN people e ON e.id=p.emp WHERE p.date=? ORDER BY p.at", d) }; },
+    punchPhoto(me, a) { const r = get('SELECT photo FROM punches WHERE id=?', Number(a.id)) ?? bad('مش موجود', 404); return { photo: r.photo }; },
     month(me, a) {
       const m = a.month ? month(a.month) : today().slice(0, 7); return { month: m, list: all(`SELECT p.*, (SELECT COUNT(*) FROM days WHERE emp=p.id AND substr(date,1,7)=? AND state='here') here, (SELECT COUNT(*) FROM days WHERE emp=p.id AND substr(date,1,7)=? AND state='away') away, COALESCE((SELECT SUM(amt) FROM journal WHERE acc='adv' AND emp=p.id),0) adv, -COALESCE((SELECT SUM(amt) FROM journal WHERE acc='wages' AND emp=p.id),0) due,
         (SELECT id FROM docs WHERE kind='payroll' AND emp=p.id AND off=0 AND json_extract(body,'$.month')=?) doc FROM people p WHERE p.active=1 OR due<>0 OR adv<>0 ORDER BY p.name`, m, m, m) };
@@ -338,6 +348,19 @@ export function openBook(db, { now = () => Date.now() } = {}) {
   const STAFF = ['base', 'docs', 'doc', 'expense', 'use', 'attend', 'day', 'attach', 'file'], OWNER = ['settings', 'owner', 'close', 'log', 'wipe', 'dropParty'], KEYED = ['quote', 'invoice', 'credit', 'receipt', 'bill', 'return', 'payment', 'release', 'expense', 'use', 'count', 'owner', 'move', 'debt', 'other', 'dues', 'entry', 'vat', 'close', 'asset', 'depreciate', 'sell', 'advance', 'payroll', 'eos', 'wage'];
   return {
     today, conf, log,
+    // public self check-in (token-based, no login) — called directly by the worker
+    punchInfo(t) { const e = empByToken(t); const d = today(); const last = get('SELECT kind, at FROM punches WHERE emp=? ORDER BY id DESC LIMIT 1', e.id); return { company: conf().name, name: e.name, state: last?.kind === 'in' ? 'in' : 'out', today: all('SELECT kind, at FROM punches WHERE emp=? AND date=? ORDER BY id', e.id, d) }; },
+    punch(t, a) {
+      return db.tx(() => {
+        const e = empByToken(t), kind = a.kind === 'out' ? 'out' : 'in', at = now(), d = today();
+        const last = get('SELECT kind, at FROM punches WHERE emp=? ORDER BY id DESC LIMIT 1', e.id);
+        if (last && last.kind === kind && at - Number(last.at) < 120000) bad(`سجّلت ${kind === 'in' ? 'حضور' : 'انصراف'} للتو`);
+        run('INSERT INTO punches(emp,kind,at,date,lat,lng,acc,photo) VALUES(?,?,?,?,?,?,?,?)', e.id, kind, at, d, geo(a.lat, 90), geo(a.lng, 180), Math.round(Number(a.acc)) || null, selfie(a.photo));
+        if (kind === 'in' && !get('SELECT 1 x FROM days WHERE emp=? AND date=?', e.id, d)) run("INSERT INTO days(emp,date,state,project) VALUES(?,?,'here',NULL)", e.id, d);
+        log(e.name, `سجّل ${kind === 'in' ? 'حضور' : 'انصراف'} بنفسه`);
+        return { ok: true, kind, at, name: e.name };
+      });
+    },
     call(me, name, a = {}) { if (!Object.hasOwn(actions, name)) bad('طلب مش معروف', 404); if ((me.role === 'staff' && !STAFF.includes(name)) || (me.role !== 'owner' && OWNER.includes(name))) bad('مش مسموحلك', 403); { const F = NEEDS[name], ff = conf().features; if (F && F !== '*' && ff && !ff.split(',').includes(F)) bad('الميزة دي مش مفتوحة في حسابك. كلّم مزوّد البرنامج', 403); } if (me.role === 'accountant') { const n = NEEDS[name]; if (!n) bad(NO, 403); if (n !== '*') need(me, n); if (['amend', 'credit'].includes(name)) need(me, 'undo'); } return db.tx(() => (KEYED.includes(name) && once(a)) || actions[name](me, a)); },
     dump: () => ({ app: 'hesab', v: 2, at: now(), tables: Object.fromEntries(TABLES.map((t) => [t, all(`SELECT * FROM ${t}`)])) }), // pictures are left out: they would make the file too big to open again
     load(b) {

@@ -52,6 +52,8 @@ export class Book extends DurableObject {
     if (this.setting('provisioned') !== '1') throw new Bad('الرابط مش مظبوط أو الشركة لسه مش متفعّلة. كلّم مزوّد البرنامج', 404);
     if (this.setting('active') === '0') throw new Bad('الحساب موقوف مؤقتًا. كلّم مزوّد البرنامج', 403);
     { const until = Number(this.setting('until') ?? 0); if (until && Date.now() > until) throw new Bad('انتهى اشتراك الشركة. كلّم مزوّد البرنامج لتجديده', 403); }
+    if (name === 'punchInfo') return { out: this.book.punchInfo(a.token) }; // public self check-in (token)
+    if (name === 'punch') return { out: this.book.punch(a.token, a) };
     if (name === 'state') { const u = await this.who(token); return { out: { empty: this.empty(), in: !!u } }; }
     if (name === 'setup') {
       if (!this.empty()) throw new Bad('البرنامج عليه حساب خلاص. ادخل بيه'); const n = pname(a.name), u = uname(a.username), company = String(a.company ?? '').trim().slice(0, 80), p = await hash(word(a.password)); if (!company) throw new Bad('اكتب اسم الشركة');
@@ -132,7 +134,7 @@ export default {
     if (!url.pathname.startsWith('/api/')) { const r = await env.ASSETS.fetch(req), h = new Headers(r.headers); for (const [k, v] of Object.entries(SAFE)) h.set(k, v); h.set('Cache-Control', /\.woff2$/.test(url.pathname) ? 'public, max-age=31536000' : 'no-cache'); return new Response(r.body, { status: r.status, headers: h }); }
     const say = (o, status = 200, more = {}) => new Response(JSON.stringify(o), { status, headers: { ...SAFE, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...more } });
     if (req.method !== 'POST' || req.headers.get('X-App') !== '1') return say({ error: 'طلب غير صحيح' }, 400);
-    const path = url.pathname.slice(5), text = await req.text(); if (text.length > (path === 'restore' ? 25e6 : path === 'attach' ? 1e6 : 200000)) return say({ error: 'البيانات كبيرة زيادة' }, 413);
+    const path = url.pathname.slice(5), text = await req.text(); if (text.length > (path === 'restore' ? 25e6 : (path === 'attach' || path === 'punch') ? 1e6 : 200000)) return say({ error: 'البيانات كبيرة زيادة' }, 413);
     let a; try { a = JSON.parse(text || '{}'); } catch { return say({ error: 'طلب غير صحيح' }, 400); } if (!a || typeof a !== 'object' || Array.isArray(a)) return say({ error: 'طلب غير صحيح' }, 400);
     const cookies = req.headers.get('Cookie') ?? '', ip = req.headers.get('CF-Connecting-IP') ?? '';
     const send = (r, keyName) => { if (r.error) return say({ error: r.error }, r.code); return say(r.out ?? {}, 200, r.token == null ? {} : { 'Set-Cookie': cookie(keyName, r.token) }); };
