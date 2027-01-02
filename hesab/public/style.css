@@ -102,3 +102,10 @@ dialog.scan::backdrop{background:rgb(0 0 0/.7)}
 .chartbox{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .bars{height:152px;min-width:100%;display:block}
 .bars text{font-family:inherit}
+
+/* Excel import preview */
+.imptable { width:100%; border-collapse:collapse; font-size:14px }
+.imptable th, .imptable td { border:1px solid var(--line,#d8dde1); padding:6px 8px; text-align:right; white-space:nowrap }
+.imptable th { background:var(--soft,#eef1f3); font-weight:700 }
+.imptable td { color:var(--ink,#16232e) }
+#imprev h2 { margin-top:18px }
